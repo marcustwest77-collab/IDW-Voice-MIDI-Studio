@@ -355,6 +355,8 @@ if(IDW_BUILD_DAW)
         target_link_libraries(IDWDAWRecoveryTests PRIVATE juce::juce_core)
         target_compile_definitions(IDWDAWRecoveryTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
         add_test(NAME IDWDAWRecovery COMMAND IDWDAWRecoveryTests)
+        # Includes serialized 32 MiB recovery boundary coverage on both platforms.
+        set_tests_properties(IDWDAWRecovery PROPERTIES TIMEOUT 120)
         add_executable(IDWDAWClipHistoryTests DAW/tests/ClipHistoryTests.cpp)
         target_include_directories(IDWDAWClipHistoryTests PRIVATE DAW)
         add_test(NAME IDWDAWClipHistory COMMAND IDWDAWClipHistoryTests)

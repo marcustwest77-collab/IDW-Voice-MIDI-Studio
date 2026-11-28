@@ -2734,13 +2734,17 @@ private:
         return !effectLoading && !playing.load() && !recorder.isRecording() && !multiRecorder.isRecording() &&
             !exportSession.running() && !draggingClip && !loopbackCapture.isActive();
     }
+    juce::String recoveryFailureMessage;
     bool autosaveRecovery(){
+        recoveryFailureMessage="Save the project manually before closing.";
         if(projectEffectSnapshotPending)return false;
         if(!recoveryIdle())return false;
         if(!captureProjectEffect())return false;
-        const auto result=recovery.checkpoint(session,currentProject);
+        juce::String error;
+        const auto result=recovery.checkpoint(session,currentProject,&error);
         if(result==idw::daw::SessionRecovery::Result::failed){
-            commandStatus.setText("Recovery save failed; save your project manually",juce::dontSendNotification);
+            if(error.isNotEmpty())recoveryFailureMessage=error;
+            commandStatus.setText(error.isNotEmpty()?error:juce::String("Recovery save failed; save your project manually"),juce::dontSendNotification);
             return false;
         }
         return true;
@@ -4053,7 +4057,7 @@ public:
         stop.onClick();
         if(autosaveRecovery())return true;
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-            "Recovery save failed","Save the project manually before closing. The window has been left open.");
+            "Recovery save failed",recoveryFailureMessage+" The window has been left open.");
         return false;
     }
     ~Workstation() override {
