@@ -18,6 +18,7 @@ def cmake_version():
 MAJOR, MINOR, PATCH = cmake_version()
 SHORT = MAJOR + '.' + MINOR
 FULL = SHORT + '.' + PATCH
+VERSION_TOKEN = re.compile(r'(?<![\d.])' + re.escape(SHORT) + r'(?:\.' + re.escape(PATCH) + r')?(?![\d.])')
 
 # Every hardcoded version label that reaches a user, so bumping CMakeLists.txt
 # cannot leave a stale number in an installer, a package name or the UI.
@@ -30,14 +31,73 @@ SHIPPED_LABELS = {
     'installer/windows/IDWVoiceMIDIStudio.iss': ['#define AppVersion "%s"' % FULL],
     'installer/macos/package.sh': ['VERSION="%s"' % FULL],
     'scripts/build-windows.ps1': ["'IDW-V%s-Windows-'" % SHORT, 'start "IDW V%s"' % SHORT,
-                                  'IDW-V%s-Preview.png' % SHORT],
+                                  "'IDW-V%s-Preview.png'" % SHORT, "'IDW-V%s-Minimum.png'" % SHORT,
+                                  "'IDW-V%s-Studio.png'" % SHORT, "'IDW-V%s-Instrument.png'" % SHORT,
+                                  "'IDW-V%s-Connection.png'" % SHORT, 'IDW-V%s-* previews' % SHORT],
     'scripts/package-audio-lab.ps1': ['IDW-V%s-Take-Editor.png' % SHORT, 'IDW-V%s-Lyrics.png' % SHORT],
     '.github/workflows/build.yml': ['build/IDW-V%s-*.png' % SHORT],
     'Tests/ProcessorTests.cpp': ['IDW-V%s-Preview.png' % SHORT, 'IDW-V%s-Connection.png' % SHORT],
-    'START-HERE.txt': ['IDW VOICE MIDI STUDIO V%s' % SHORT],
-    'START-HERE.html': ['<title>IDW V%s setup</title>' % SHORT],
-    'docs/USER_MANUAL.md': ['It documents version %s.' % SHORT],
+    'START-HERE.txt': ['IDW VOICE MIDI STUDIO V%s' % SHORT, 'docs/V%s-AUDIO-LAB.md' % SHORT],
+    'START-HERE.html': ['<title>IDW V%s setup</title>' % SHORT,
+                        '<h1>IDW Voice MIDI Studio V%s</h1>' % SHORT,
+                        'href="docs/V%s-AUDIO-LAB.md"' % SHORT],
+    'docs/USER_MANUAL.md': ['It documents version %s.' % SHORT, 'this V%s package' % SHORT,
+                            '`docs/V%s-AUDIO-LAB.md`' % SHORT,
+                            '`IDW Voice MIDI Studio V%s.settings`' % SHORT,
+                            '%APPDATA%' + '\\IDW Voice MIDI Studio V' + SHORT + '\\'],
+    'README.md': ['this V%s package' % SHORT, '`docs/V%s-AUDIO-LAB.md`' % SHORT],
 }
+
+# Version names that belong to history, not to the current release: they must
+# stay as written when the version moves, so they are exempt but not required.
+HISTORICAL_LABELS = {
+    'docs/USER_MANUAL.md': ['unreleased V%s development build' % SHORT],
+}
+
+# Shipped files searched for labels that are absent from SHIPPED_LABELS. Tests,
+# historical docs and this checklist are deliberately not shipped, so they can
+# keep old version names.
+SHIPPED_GLOBS = ('Source/*.cpp', 'Source/*.h', 'Companion/*.py', 'scripts/*.ps1',
+                 'installer/*/*', 'START-HERE.*', '.github/workflows/*.yml',
+                 'docs/USER_MANUAL.md', 'README.md')
+
+
+def blank_comments(text, suffix):
+    """Replace comments with spaces so offsets and line numbers stay valid."""
+    out = list(text)
+    if suffix in ('.cpp', '.h', '.hpp', '.iss'):
+        line_marker = '//' if suffix != '.iss' else ';'
+        start = 0
+        length = len(text)
+        while start < length:
+            line_end = text.find('\n', start)
+            line_end = length if line_end < 0 else line_end
+            marker = text.find(line_marker, start, line_end)
+            if marker < 0 and suffix != '.iss':
+                marker = text.find('/*', start, line_end)
+            if marker < 0:
+                start = line_end + 1
+                continue
+            if suffix != '.iss' and text.startswith('/*', marker):
+                close = text.find('*/', marker + 2)
+                close = length if close < 0 else close + 2
+                end = close
+            else:
+                end = line_end
+            for index in range(marker, end):
+                if out[index] != '\n':
+                    out[index] = ' '
+            start = end if end > line_end else line_end + 1
+    elif suffix in ('.py', '.sh', '.ps1', '.yml', '.yaml'):
+        offset = 0
+        for line in text.splitlines(keepends=True):
+            marker = line.find('#')
+            if marker >= 0:
+                for index in range(offset + marker, offset + len(line.rstrip('\n'))):
+                    if out[index] != '\n':
+                        out[index] = ' '
+            offset += len(line)
+    return ''.join(out)
 
 
 class VersionTests(unittest.TestCase):
@@ -57,6 +117,30 @@ class VersionTests(unittest.TestCase):
                     self.assertIn(label, text,
                                   '%s has a version label that no longer matches %s in CMakeLists.txt'
                                   % (name, FULL))
+
+    def test_no_unlisted_version_labels_in_shipped_files(self):
+        problems = []
+        for pattern in SHIPPED_GLOBS:
+            for path in sorted(ROOT.glob(pattern)):
+                if not path.is_file():
+                    continue
+                name = path.relative_to(ROOT).as_posix()
+                text = path.read_text(encoding='utf-8')
+                blanked = blank_comments(text, path.suffix)
+                allowed = []
+                for label in SHIPPED_LABELS.get(name, []) + HISTORICAL_LABELS.get(name, []):
+                    start = blanked.find(label)
+                    while start != -1:
+                        allowed.append((start, start + len(label)))
+                        start = blanked.find(label, start + 1)
+                for match in VERSION_TOKEN.finditer(blanked):
+                    if any(start <= match.start() < end for start, end in allowed):
+                        continue
+                    line = text.count('\n', 0, match.start()) + 1
+                    problems.append('%s:%d  %s' % (name, line, text.splitlines()[line - 1].strip()[:110]))
+        self.assertEqual(problems, [],
+                         'Version labels in shipped files that SHIPPED_LABELS does not list:\n'
+                         + '\n'.join(problems))
 
 
 if __name__ == '__main__':
