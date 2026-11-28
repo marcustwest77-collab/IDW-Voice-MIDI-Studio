@@ -9,6 +9,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Audio Lab packaging failed' }
 $exe = (Resolve-Path 'audio-lab-dist/IDW-Audio-Lab/IDW-Audio-Lab.exe').Path
 $report = Join-Path $PWD 'audio-lab-packaged-test.txt'
 $preview = Join-Path $PWD 'IDW-V9.2-Take-Editor.png'
+$lyricsPreview = Join-Path $PWD 'IDW-V9.2-Lyrics.png'
 $speechTest = Join-Path $PWD 'speech-test.wav'
 $isolated = Join-Path $env:RUNNER_TEMP 'idw-audio-lab-isolated'
 New-Item -ItemType Directory -Force $isolated | Out-Null
@@ -22,6 +23,9 @@ try {
     if (Test-Path $report) { Get-Content $report }
     if ($process.ExitCode -ne 0 -or -not (Test-Path $report)) { throw 'Packaged Audio Lab test failed' }
     if (-not ((Get-Content $report -Raw) -match 'PASS packaged Tk GUI startup')) { throw 'GUI gate missing' }
+    foreach ($image in @($preview, $lyricsPreview)) {
+        if (-not (Test-Path $image)) { throw "Packaged Audio Lab test did not write $(Split-Path $image -Leaf)." }
+    }
 } finally { $env:PATH = $oldPath; $env:PYTHONPATH = $oldPythonPath }
 python scripts/runtime-notices.py audio-lab-dist/IDW-Audio-Lab/Third-Party
 if ($LASTEXITCODE -ne 0) { throw 'Runtime notices failed' }

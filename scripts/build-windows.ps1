@@ -21,6 +21,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Configuration failed. Check C++ tools, Windows
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed; no release package created.' }
 & ctest --test-dir $BuildDirectory -C Release --output-on-failure
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed; no release package created.' }
+$renders = @('IDW-V9.2-Preview.png', 'IDW-V9.2-Minimum.png', 'IDW-V9.2-Studio.png', 'IDW-V9.2-Instrument.png', 'IDW-V9.2-Connection.png')
+foreach ($render in $renders) {
+    if (-not (Test-Path (Join-Path $BuildDirectory $render))) { throw "Missing editor render $render; the regression tests did not write the IDW-V9.2-* previews." }
+}
 $artefacts = Join-Path $BuildDirectory 'IDWVoiceMIDIStudio_artefacts\Release'
 $exe = Join-Path $artefacts 'Standalone\IDW Voice MIDI Studio.exe'
 $vst = Join-Path $artefacts 'VST3\IDW Voice MIDI Studio.vst3'
@@ -35,7 +39,7 @@ Copy-Item 'docs' "$release\docs" -Recurse
 Copy-Item 'START-HERE.html' $release
 Copy-Item 'START-HERE.txt' $release
 New-Item -ItemType Directory -Path "$release\Previews" | Out-Null
-Get-ChildItem "$BuildDirectory\IDW-V9.2-*.png" | Copy-Item -Destination "$release\Previews"
+foreach ($render in $renders) { Copy-Item (Join-Path $BuildDirectory $render) "$release\Previews" }
 New-Item -ItemType Directory -Path "$release\ThirdPartyNotices" | Out-Null
 $juceLicense = if ($JucePath) { Join-Path $JucePath 'LICENSE.md' } elseif (Test-Path 'ThirdParty/JUCE/LICENSE.md') { 'ThirdParty/JUCE/LICENSE.md' } else { Join-Path $BuildDirectory '_deps/juce-src/LICENSE.md' }
 Copy-Item $juceLicense "$release\ThirdPartyNotices\JUCE-LICENSE.md"

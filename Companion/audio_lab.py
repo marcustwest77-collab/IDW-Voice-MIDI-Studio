@@ -13,6 +13,13 @@ import urllib.error
 
 API = 'https://arpeggi.io/api/kits/v1/'
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
+# Must match project(IDWVoiceMIDIStudio VERSION ...) in CMakeLists.txt;
+# Tests/test_version_match.py fails when the two drift apart.
+VERSION = '9.2'
+
+
+def window_title():
+    return f'IDW Audio Lab — V{VERSION}'
 
 
 def inspect_wav(path):
@@ -153,7 +160,7 @@ def main(gui_smoke=False, preview_path=None):
     import threading
     import webbrowser
     root = tk.Tk()
-    root.title('IDW Audio Lab — V9.2')
+    root.title(window_title())
     start_height=max(640,min(900,root.winfo_screenheight()-100))
     root.geometry(f'{max(800,min(1020,root.winfo_screenwidth()-40))}x{start_height}+10+10')
     root.minsize(800, 640)
@@ -342,15 +349,18 @@ def main(gui_smoke=False, preview_path=None):
         root.after(1000, root.destroy)
     root.mainloop()
 
-def cli():
+def make_parser():
     import argparse
-    parser = argparse.ArgumentParser(description='IDW Audio Lab 9.2')
+    parser = argparse.ArgumentParser(description=f'IDW Audio Lab {VERSION}')
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--gui-smoke', action='store_true')
     parser.add_argument('--test-report', type=Path)
     parser.add_argument('--preview-path', type=Path)
     parser.add_argument('--speech-test', type=Path)
-    args = parser.parse_args()
+    return parser
+
+def cli():
+    args = make_parser().parse_args()
     # Windowed executables have no stdout. Libraries still expect a writable stream.
     import os
     if sys.stdout is None: sys.stdout = open(os.devnull, 'w')
