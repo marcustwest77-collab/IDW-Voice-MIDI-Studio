@@ -5,6 +5,9 @@
 #include "LoopbackCapture.h" // experimental live capture engine; not wired to UI yet
 #include "PianoRoll.h"
 #include <JuceHeader.h>
+#if JUCE_WINDOWS || JUCE_MAC
+#include "StartupIntro.h"
+#endif
 #include "SessionModel.h"
 #include "ClipEnvelope.h"
 #include "ClipPlayback.h"
@@ -24,6 +27,16 @@
 #include "IDWConnectPanel.h"
 #include "AIApprovalPanel.h"
 #include "AIStatusSnapshot.h"
+#include "RemoteHostReviewPanel.h"
+#include "RemoteSessionReviewCoordinator.h"
+#include "RemoteTransportSessionLifecycle.h"
+#include "RemoteTrustedTransportEventQueue.h"
+#include "RemoteVerifiedLocalCommandQueueAdapter.h"
+#include "RemoteLocalIpcSocketReceiver.h"
+#include "RemoteReviewMailbox.h"
+#include "RemoteValidatedCommandReviewReceiver.h"
+#include "RemoteTrackControlAdapter.h"
+#include "RemoteRestrictedCommandDispatcher.h"
 #include <atomic>
 #include <memory>
 #include <map>
@@ -97,6 +110,7 @@ public:
 class Workstation final : public juce::AudioAppComponent, private juce::Timer, private juce::ChangeListener {
 public:
     Workstation() {
+        remoteEventPollTimer.startTimerHz(15);
         setSize(1450,850);
         setLookAndFeel(&neoTheme);
         formats.registerBasicFormats();
@@ -109,6 +123,50 @@ public:
         title.setColour(juce::Label::textColourId,juce::Colour(0xff4adfff));
         title.setFont(juce::Font(juce::FontOptions(22.0f,juce::Font::bold)));
         addAndMakeVisible(title);
+        addAndMakeVisible(remoteReviewButton);
+        remoteReviewButton.setButtonText("REMOTE REVIEW");
+        addChildComponent(remoteReviewPanel);
+        remoteReviewPanel.setApprovalEnabled(false); // no verified session or dispatcher yet
+        remoteReviewButton.onClick=[this] {
+            // Local host must explicitly open Remote Review to start IPC.
+            startLocalIpcIfConfigured();
+            drainTrustedTransportEventsOnMessageThread();
+            drainRemoteReviewMailbox();
+            remoteReviewPanel.setVisible(!remoteReviewPanel.isVisible());
+            remoteReviewPanel.toFront(false);
+        };
+        remoteReviewPanel.onRevokeControl=[this] {
+            const bool revoked=remoteTransportLifecycle.onHostRevokedControl();
+            // Explicit local revocation also terminates the socket listener.
+            // Restart requires a fresh (larger) epoch to prevent stale replay.
+            if (localIpcReceiver) { localIpcReceiver->stop(); localIpcReceiver.reset(); }
+            // Discard commands waiting in the transport mailbox as well as reviewed requests.
+            remoteReviewMailbox.clear();
+            remoteReviewPanel.setApprovalEnabled(false);
+            remoteReviewPanel.setConnectionStatus(revoked
+                ? "Remote control revoked; pending requests cleared"
+                : "Offline: no active remote control to revoke");
+            remoteReviewPanel.showPending(remoteSessionReviews.pending());
+        };
+        remoteReviewPanel.onHostDecision=[this](const std::string& id, bool approve) {
+            if (approve) {
+                const auto& grant=remoteSessionReviews.grant();
+                if (!grant.connected || !grant.authenticated ||
+                    !grant.hostApproved || !grant.controlGranted ||
+                    !dispatchApprovedTrackRequest(id)) {
+                    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
+                        "Remote command denied",
+                        "No authorized session or the track action is no longer permitted.");
+                }
+            } else {
+                remoteSessionReviews.reviews().deny(id);
+            }
+            const auto& currentGrant=remoteSessionReviews.grant();
+            remoteReviewPanel.setApprovalEnabled(
+                currentGrant.connected && currentGrant.authenticated &&
+                currentGrant.hostApproved && currentGrant.controlGranted);
+            remoteReviewPanel.showPending(remoteSessionReviews.pending());
+        };
         addAndMakeVisible(skinSelector);
         addAndMakeVisible(recordReadiness);
         recordReadiness.setJustificationType(juce::Justification::centredLeft);
@@ -758,6 +816,7 @@ public:
         auto header=area.removeFromTop(42);
         recordReadiness.setBounds(26,249,juce::jmax(100,getWidth()-52),18);
         skinToolsButton.setBounds(header.removeFromRight(112).reduced(3));
+        remoteReviewButton.setBounds(header.removeFromRight(125).reduced(3));
         skinSelector.setBounds(header.removeFromRight(165).reduced(3));
         title.setBounds(header);
         auto controls=area.removeFromTop(44);
@@ -824,6 +883,7 @@ public:
         limitLabel.setBounds(ceilingRow.removeFromLeft(145));
         ceilingControl.setBounds(ceilingRow.removeFromLeft(220));
         connectPanel.setBounds(juce::Rectangle<int>(20,335,juce::jmin(getWidth()-40,565),205));
+        remoteReviewPanel.setBounds(juce::Rectangle<int>(20,335,juce::jmin(getWidth()-40,630),260));
         aiPanel.setBounds(juce::Rectangle<int>(20,335,juce::jmin(getWidth()-40,575),225));
         pianoRoll.setBounds(juce::Rectangle<int>(20,335,juce::jmax(100,getWidth()-40),480));
     }
@@ -1933,6 +1993,224 @@ private:
         juce::Logger::writeToLog("IDW command: "+command+" -> "+feedback);
         voiceCommandInput.selectAll();
     }
+    // Opt-in localhost receiver: environment configuration is deliberately
+    // ignored until the host clicks REMOTE REVIEW. The token is never logged.
+    // No secret is generated from a weak UI RNG or accepted from a remote peer.
+    void startLocalIpcIfConfigured() {
+        if (localIpcReceiver) return;
+        const auto portText=juce::SystemStats::getEnvironmentVariable("IDW_LOCAL_IPC_PORT","");
+        const auto epochText=juce::SystemStats::getEnvironmentVariable("IDW_LOCAL_IPC_EPOCH","");
+        const auto secret=juce::SystemStats::getEnvironmentVariable("IDW_LOCAL_IPC_TOKEN","").toStdString();
+        if (portText.isEmpty() && epochText.isEmpty() && secret.empty()) return;
+        if (!portText.containsOnly("0123456789") || portText.length()>5 ||
+            !epochText.containsOnly("0123456789") || epochText.length()>18 ||
+            !idw::daw::remote::LocalIpcAuthenticator::validSecret(secret)) {
+            remoteReviewPanel.setConnectionStatus("Local IPC configuration rejected");
+            return;
+        }
+        const auto port=portText.getIntValue();
+        const auto epoch=static_cast<std::uint64_t>(epochText.getLargeIntValue());
+        if (port<1024 || port>65535 || epoch==0) {
+            remoteReviewPanel.setConnectionStatus("Local IPC port or epoch rejected");
+            return;
+        }
+        auto receiver=std::make_unique<idw::daw::remote::LocalIpcSocketReceiver>(
+            remoteTransportEvents,static_cast<unsigned short>(port),secret,epoch);
+        if (!receiver->start()) {
+            remoteReviewPanel.setConnectionStatus("Local IPC could not start");
+            return;
+        }
+        localIpcReceiver=std::move(receiver);
+        remoteReviewPanel.setConnectionStatus("Local IPC start requested (localhost only)");
+    }
+    // Trusted message-thread intake for a command already authenticated by the
+    // transport. No network listener calls this yet. Never use peer-supplied DAW state.
+    bool stageAuthenticatedTrackRequest(const idw::daw::remote::CommandMessage& command) {
+        using namespace idw::daw::remote;
+        if (command.action!=Action::select_track && command.action!=Action::arm_track)
+            return false;
+        if (command.trackIndex>=session.tracks.size() ||
+            command.trackIndex>=armedTracks.size()) return false;
+        Request live;
+        live.actor=Role::guest;
+        live.trackCount=session.tracks.size();
+        live.trackIsAudio=
+            session.tracks[command.trackIndex].type==idw::daw::TrackType::audio;
+        live.transportBusy=playing.load() || exportRunning.load();
+        live.recordingActive=recorder.isRecording() || multiRecorder.isRecording();
+        if (!remoteSessionReviews.stageInspected(command, live)) return false;
+        remoteReviewPanel.showPending(remoteSessionReviews.pending());
+        return true;
+    }
+    // The future authenticated transport adapter must invoke these on the JUCE
+    // message thread after completing certificate verification and host consent.
+    // These functions do not themselves establish TLS identity.
+    bool onVerifiedRemoteSessionConnectedOnMessageThread(
+        std::uint64_t epoch, bool tlsVerified, bool hostConsented,
+        bool hostAllowsTrackControl) {
+        auto* manager=juce::MessageManager::getInstanceWithoutCreating();
+        if (!manager || !manager->isThisTheMessageThread()) return false;
+        const bool connected=remoteTransportLifecycle.onVerifiedPeerConnected(
+            epoch,tlsVerified,hostConsented,hostAllowsTrackControl);
+        if (!connected) return false;
+        remoteReviewPanel.setApprovalEnabled(hostAllowsTrackControl);
+        remoteReviewPanel.setConnectionStatus(hostAllowsTrackControl
+            ? "Authenticated guest: track selection/arming only"
+            : "Authenticated guest: view-only, track control disabled");
+        remoteReviewPanel.showPending(remoteSessionReviews.pending());
+        return true;
+    }
+    void onRemoteSessionEndedOnMessageThread(bool authenticationLost) {
+        auto* manager=juce::MessageManager::getInstanceWithoutCreating();
+        if (!manager || !manager->isThisTheMessageThread()) return;
+        if (authenticationLost) remoteTransportLifecycle.onAuthenticationLost();
+        else remoteTransportLifecycle.onPeerDisconnected();
+        remoteReviewPanel.setApprovalEnabled(false);
+        remoteReviewPanel.setConnectionStatus("Offline: remote session ended");
+        remoteReviewPanel.showPending(remoteSessionReviews.pending());
+    }
+    // Restricted data-only handoff for a future authenticated transport worker.
+    // The caller must attest TLS identity independently; this is NOT a network listener.
+    // C++ receiver entrypoint; caller must independently authenticate the local
+    // IPC sender and verify the active remote session before invoking this.
+    bool enqueueAuthenticatedLocalCommand(const std::string& wire,
+                                           std::uint64_t verifiedEpoch) {
+        idw::daw::remote::VerifiedLocalCommandQueueAdapter adapter(remoteTransportEvents);
+        return adapter.submitValidatedCommand(wire,verifiedEpoch);
+    }
+    bool enqueueVerifiedTransportEvent(
+        idw::daw::remote::TrustedTransportEvent event) {
+        return remoteTransportEvents.push(std::move(event));
+    }
+    // Called on the JUCE message thread only. The network transport is not
+    // connected yet; producer must supply authenticated facts, not peer claims.
+    void drainTrustedTransportEventsOnMessageThread() {
+        auto* manager=juce::MessageManager::getInstanceWithoutCreating();
+        if (!manager || !manager->isThisTheMessageThread()) return;
+        using Event=idw::daw::remote::TrustedTransportEvent;
+        for (auto& event : remoteTransportEvents.drain()) {
+            if (event.kind==Event::Kind::connected) {
+                onVerifiedRemoteSessionConnectedOnMessageThread(
+                    event.epoch,(event.tlsVerified || event.localTokenVerified),event.hostConsented,
+                    event.trackControlGranted);
+            } else if (event.kind==Event::Kind::command) {
+                receiveVerifiedRemoteTrackCommandForReview(event.wire,event.epoch);
+            } else {
+                const auto& grant=remoteSessionReviews.grant();
+                if (grant.connected && grant.sessionEpoch==event.epoch)
+                    onRemoteSessionEndedOnMessageThread(
+                        event.kind==Event::Kind::authenticationLost);
+            }
+        }
+    }
+    // Future TLS adapter must hand over verified data on JUCE's message thread.
+    // No socket or externally callable listener is installed by this method.
+    bool submitVerifiedRemoteTrackCommandOnMessageThread(
+        const std::string& wire, std::uint64_t verifiedTransportEpoch) {
+        auto* messageManager=juce::MessageManager::getInstanceWithoutCreating();
+        if (messageManager==nullptr ||
+            !messageManager->isThisTheMessageThread()) return false;
+        return remoteTransportLifecycle.onAuthenticatedTrackCommand(
+            wire, verifiedTransportEpoch);
+    }
+    // A future verified TLS adapter can deliver a command while Remote Review
+    // is visible; explicit message-thread dispatch refreshes host review only.
+    void receiveVerifiedRemoteTrackCommandForReview(
+        const std::string& wire, std::uint64_t verifiedTransportEpoch) {
+        if (!submitVerifiedRemoteTrackCommandOnMessageThread(wire, verifiedTransportEpoch))
+            return;
+        if (remoteReviewPanel.isVisible())
+            drainRemoteReviewMailbox();
+    }
+    // Must run on JUCE's message thread. No transport is connected yet.
+    // Re-derive trusted DAW state for every queued command before review.
+    void drainRemoteReviewMailbox() {
+        idw::daw::remote::ValidatedCommandReviewReceiver receiver(remoteSessionReviews);
+        for (const auto& queued : remoteReviewMailbox.drain()) {
+            // A trusted transport epoch must match a currently authorized local
+            // session. Do not inspect stale commands from a previous peer.
+            const auto& grant=remoteSessionReviews.grant();
+            if (!grant.connected || !grant.authenticated || !grant.hostApproved ||
+                !grant.controlGranted || queued.trustedEpoch != grant.sessionEpoch)
+                continue;
+            idw::daw::remote::CommandMessage command;
+            if (!idw::daw::remote::parseControlCommand(queued.payload, command))
+                continue;
+            if (command.sessionEpoch != queued.trustedEpoch ||
+                command.trackIndex >= session.tracks.size() ||
+                command.trackIndex >= armedTracks.size())
+                continue;
+            idw::daw::remote::Request live;
+            live.trackCount=session.tracks.size();
+            live.trackIsAudio=
+                session.tracks[command.trackIndex].type==idw::daw::TrackType::audio;
+            live.transportBusy=playing.load() || exportRunning.load();
+            live.recordingActive=recorder.isRecording() || multiRecorder.isRecording();
+            receiver.receive(queued.payload, live, queued.trustedEpoch);
+        }
+        const auto& grant=remoteSessionReviews.grant();
+        remoteReviewPanel.setApprovalEnabled(
+            grant.connected && grant.authenticated && grant.hostApproved &&
+            grant.controlGranted);
+        remoteReviewPanel.showPending(remoteSessionReviews.pending());
+    }
+    // Called only from a future verified LOCAL host decision handler. No network
+    // entrypoint is connected. Approval remains disabled in the visible UI.
+    bool dispatchApprovedTrackRequest(const std::string& requestId) {
+        // All local track mutations and host approvals must run on the JUCE UI thread.
+        auto* messageManager=juce::MessageManager::getInstanceWithoutCreating();
+        if (messageManager==nullptr || !messageManager->isThisTheMessageThread())
+            return false;
+        // Never trust a caller-provided grant; read the local session authority.
+        const auto& verifiedGrant=remoteSessionReviews.grant();
+        using namespace idw::daw::remote;
+        Request state;
+        state.actor=Role::guest;
+        state.trackCount=session.tracks.size();
+        // Resolve the reviewed command before policy checks; never assume
+        // a guest-selected track is audio or even exists.
+        const auto pending=remoteSessionReviews.reviews().pending(verifiedGrant);
+        const auto request=std::find_if(pending.begin(),pending.end(),
+            [&requestId](const auto& item){return item.requestId==requestId;});
+        if (request==pending.end() || request->trackIndex>=session.tracks.size() ||
+            request->trackIndex>=armedTracks.size() ||
+            (request->action!=Action::select_track && request->action!=Action::arm_track))
+            return false;
+        state.trackIsAudio=
+            session.tracks[request->trackIndex].type==idw::daw::TrackType::audio;
+        state.transportBusy=playing.load() || exportRunning.load();
+        state.recordingActive=recorder.isRecording() || multiRecorder.isRecording();
+        auto adapter=makeRemoteTrackAdapter();
+        HostApprovalDispatchGate gate(remoteSessionReviews.reviews());
+        RestrictedCommandDispatcher dispatcher(gate);
+        return dispatcher.dispatchAfterHostClick(requestId, verifiedGrant, state, adapter);
+    }
+    // Local-only callback adapter for future approved remote requests. The UI currently
+    // has no authenticated transport and never invokes this adapter on peer messages.
+    idw::daw::remote::TrackControlAdapter makeRemoteTrackAdapter() {
+        return {juce::jmin(session.tracks.size(), armedTracks.size()),
+            [this](std::size_t index) {
+                if (index>=session.tracks.size() || index>=armedTracks.size() || playing.load() ||
+                    recorder.isRecording() || multiRecorder.isRecording() ||
+                    exportRunning.load()) return false;
+                selectedTrack=index;
+                ensureSelectedTrackVisible();
+                refreshMixer();
+                repaint();
+                return true;
+            },
+            [this](std::size_t index) {
+                if (index>=session.tracks.size() || playing.load() ||
+                    recorder.isRecording() || multiRecorder.isRecording() ||
+                    exportRunning.load() ||
+                    session.tracks[index].type!=idw::daw::TrackType::audio)
+                    return false;
+                armedTracks[index]=true; // idempotent arm, never toggle
+                refreshMixer();
+                repaint();
+                return true;
+            }};
+    }
     void selectTrack(int direction){
         if(playing.load() || session.tracks.empty())return;
         const auto current=(int)selectedTrack;
@@ -1945,6 +2223,8 @@ private:
         session.setTrackMix(selectedTrack,(float)gainControl.getValue(),(float)panControl.getValue());
     }
     void timerCallback() override {
+        // Drain queued transport facts only on JUCE's message thread.
+        drainTrustedTransportEventsOnMessageThread();
         if(loopbackCapture.consumeFailed()){
             liveCalibration.setEnabled(true);
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
@@ -3007,7 +3287,8 @@ public:
             "Recovery save failed","Save the project manually before closing. The window has been left open.");
         return false;
     }
-    ~Workstation() override {recoveryTimer.stopTimer();voiceListening.store(false);if(voiceListenThread.joinable())voiceListenThread.join();setLookAndFeel(nullptr);if(exportThread.joinable())exportThread.join();recorder.stop();multiRecorder.stop();loopbackCapture.cancel();deviceManager.removeAudioCallback(&loopbackCapture);deviceManager.removeAudioCallback(&multiRecorder);deviceManager.removeAudioCallback(&recorder);deviceManager.removeChangeListener(this);shutdownAudio();for(auto& slot:sources)slot->transport.setSource(nullptr);sources.clear();}
+    ~Workstation() override {
+        remoteEventPollTimer.stopTimer();if(localIpcReceiver)localIpcReceiver->stop();remoteTransportLifecycle.onPeerDisconnected();remoteReviewMailbox.clear();recoveryTimer.stopTimer();voiceListening.store(false);if(voiceListenThread.joinable())voiceListenThread.join();setLookAndFeel(nullptr);if(exportThread.joinable())exportThread.join();recorder.stop();multiRecorder.stop();loopbackCapture.cancel();deviceManager.removeAudioCallback(&loopbackCapture);deviceManager.removeAudioCallback(&multiRecorder);deviceManager.removeAudioCallback(&recorder);deviceManager.removeChangeListener(this);shutdownAudio();for(auto& slot:sources)slot->transport.setSource(nullptr);sources.clear();}
     IDWNeoLookAndFeel neoTheme;
     juce::ComboBox skinSelector;
     juce::TextButton customAccentButton,customBackgroundButton,customPanelButton,saveSkinButton,loadSkinButton,deleteSkinButton,exportSkinButton,importSkinButton,skinToolsButton;
@@ -3078,6 +3359,19 @@ public:
     IDWPianoRoll pianoRoll;
     IDWAIApprovalPanel aiPanel;
     IDWConnectPanel connectPanel;
+    juce::TextButton remoteReviewButton;
+    idw::daw::remote::SessionReviewCoordinator remoteSessionReviews; // disconnected by default
+    idw::daw::remote::RemoteReviewMailbox remoteReviewMailbox;
+    idw::daw::remote::TrustedTransportEventQueue remoteTransportEvents;
+    std::unique_ptr<idw::daw::remote::LocalIpcSocketReceiver> localIpcReceiver;
+    // Independent UI-thread poll remains active even when playback is stopped.
+    struct RemoteEventPollTimer final : juce::Timer {
+        Workstation& owner;
+        explicit RemoteEventPollTimer(Workstation& w) : owner(w) {}
+        void timerCallback() override { owner.drainTrustedTransportEventsOnMessageThread(); }
+    } remoteEventPollTimer{*this};
+    idw::daw::remote::TransportSessionLifecycle remoteTransportLifecycle{remoteSessionReviews, remoteReviewMailbox};
+    idw::daw::remote::HostReviewPanel remoteReviewPanel;
     IDWTakeRecorder recorder;
     IDWMultiTakeRecorder multiRecorder;
     IDWLoopbackCapture loopbackCapture;
@@ -3099,24 +3393,83 @@ public:
     const juce::String getApplicationName() override {return "IDW DAW V14 Foundation";}
     const juce::String getApplicationVersion() override {return "14.0.0-dev";}
     void initialise(const juce::String&) override {
-        window=std::make_unique<MainWindow>(getApplicationName());
+        juce::PropertiesFile::Options options;
+        options.applicationName = "IDW Neo Studio Startup";
+        options.filenameSuffix = "settings";
+        options.folderName = "IDW Neo Studio";
+        options.osxLibrarySubFolder = "Application Support";
+        settings.setStorageParameters(options);
+       #if JUCE_WINDOWS || JUCE_MAC
+        if (introEnabled()) {
+            auto file = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+                            .getSiblingFile("IDWStartupIntro.mp4");
+           #if JUCE_MAC
+            file = file.getParentDirectory().getParentDirectory()
+                       .getChildFile("Resources").getChildFile("IDWStartupIntro.mp4");
+           #endif
+            intro = std::make_unique<IDWStartupIntro>([this] {
+                if (intro && intro->disableNextTime()) setIntroEnabled(false);
+                intro.reset();
+                showStudio();
+            });
+            if (intro->start(file)) return;
+            intro.reset();
+        }
+       #endif
+        showStudio();
     }
-    void shutdown() override {window.reset();}
+    void shutdown() override {
+       #if JUCE_WINDOWS || JUCE_MAC
+        intro.reset();
+       #endif
+        window.reset();
+        settings.saveIfNeeded();
+    }
     void systemRequestedQuit() override {
         if(window==nullptr || static_cast<Workstation*>(window->getContentComponent())->prepareToClose())quit();
     }
 private:
-    class MainWindow final : public juce::DocumentWindow {
+    bool introEnabled() {
+        if (auto* p = settings.getUserSettings()) return p->getBoolValue("showStartupIntro", true);
+        return true;
+    }
+    void setIntroEnabled(bool enabled) {
+        if (auto* p = settings.getUserSettings()) {
+            p->setValue("showStartupIntro", enabled);
+            settings.saveIfNeeded();
+        }
+    }
+    void showStudio() {
+        if (!window) window = std::make_unique<MainWindow>(*this, getApplicationName());
+    }
+    class MainWindow final : public juce::DocumentWindow, private juce::MenuBarModel {
     public:
-        MainWindow(juce::String name):DocumentWindow(name,juce::Colours::black,allButtons){
+        MainWindow(DAWApplication& owner, juce::String name)
+            :DocumentWindow(name,juce::Colours::black,allButtons), app(owner){
             setUsingNativeTitleBar(true);
             setContentOwned(new Workstation(),true);
+            setMenuBar(this);
             centreWithSize(getWidth(),getHeight());
             setVisible(true);
         }
+        ~MainWindow() override { setMenuBar(nullptr); }
         void closeButtonPressed() override {juce::JUCEApplication::getInstance()->systemRequestedQuit();}
+    private:
+        DAWApplication& app;
+        juce::StringArray getMenuBarNames() override { return {"Preferences"}; }
+        juce::PopupMenu getMenuForIndex(int, const juce::String&) override {
+            juce::PopupMenu menu;
+            menu.addItem(1, "Show startup intro", true, app.introEnabled());
+            return menu;
+        }
+        void menuItemSelected(int id, int) override {
+            if (id == 1) { app.setIntroEnabled(!app.introEnabled()); menuItemsChanged(); }
+        }
     };
+    juce::ApplicationProperties settings;
+   #if JUCE_WINDOWS || JUCE_MAC
+    std::unique_ptr<IDWStartupIntro> intro;
+   #endif
     std::unique_ptr<MainWindow> window;
 };
 START_JUCE_APPLICATION(DAWApplication)
-
