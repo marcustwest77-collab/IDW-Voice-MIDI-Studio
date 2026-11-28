@@ -1,3 +1,4 @@
+import os
 import re
 import sys
 import unittest
@@ -47,6 +48,7 @@ SHIPPED_LABELS = {
                             '`docs/V%s-AUDIO-LAB.md`' % SHORT,
                             '`IDW Voice MIDI Studio V%s.settings`' % SHORT,
                             '%APPDATA%' + '\\IDW Voice MIDI Studio V' + SHORT + '\\'],
+    'docs/FL_STUDIO_SETUP.md': ['# IDW V%s + FL Studio' % SHORT],
     'README.md': ['this V%s package' % SHORT, '`docs/V%s-AUDIO-LAB.md`' % SHORT],
 }
 
@@ -56,12 +58,38 @@ HISTORICAL_LABELS = {
     'docs/USER_MANUAL.md': ['unreleased V%s development build' % SHORT],
 }
 
-# Shipped files searched for labels that are absent from SHIPPED_LABELS. Tests,
-# historical docs and this checklist are deliberately not shipped, so they can
-# keep old version names.
-SHIPPED_GLOBS = ('Source/*.cpp', 'Source/*.h', 'Companion/*.py', 'scripts/*.ps1',
-                 'installer/*/*', 'START-HERE.*', '.github/workflows/*.yml',
-                 'docs/USER_MANUAL.md', 'README.md')
+# The sweep walks the whole repository so a new shipped folder or file is covered
+# without editing a glob. Only these paths are skipped, because their old version
+# names are history or internal and must not move: the source of truth, the tests,
+# internal release notes and docs that describe earlier releases. A version-named
+# doc (such as the Audio Lab notes) becomes history once the version moves, so it
+# is listed here too.
+EXCLUDED_PATHS = (
+    'CMakeLists.txt',
+    'Tests',
+    'RELEASE_CHECKLIST.md',
+    'docs/CHANGES-4.1.md',
+    'docs/REPOSITORY_REVIEW.md',
+    'docs/SYNTAX-CHECK.txt',
+    'docs/V5-CHECKS.txt',
+    'docs/V5-START-HERE.html',
+    'docs/V5-TEST-CHECKLIST.md',
+    'docs/V5-VALIDATION.md',
+    'docs/V6-LOCAL-CHECKS.txt',
+    'docs/V6-UPGRADE.md',
+    'docs/V6.1-UPGRADE.md',
+    'docs/V6.2-UPGRADE.md',
+    'docs/V6.3-UPGRADE.md',
+    'docs/V6.4-UPGRADE.md',
+    'docs/V6.5-UPGRADE.md',
+    'docs/V6.6-UPGRADE.md',
+    'docs/V9.2-AUDIO-LAB.md',
+    'docs/VALIDATION-4.1.md',
+    'docs/VALIDATION.md',
+    'docs/VERSION_3.md',
+)
+EXCLUDED_DIRS = ('.git', '.review', '.venv', '__pycache__', 'node_modules',
+                 'build', 'release', 'audio-lab-build', 'audio-lab-dist')
 
 
 def blank_comments(text, suffix):
@@ -102,6 +130,22 @@ def blank_comments(text, suffix):
     return ''.join(out)
 
 
+def shipped_files():
+    """Yield (path, text) for every file the sweep audits, newest folders included."""
+    excluded = set(EXCLUDED_PATHS)
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = sorted(d for d in dirnames if d not in EXCLUDED_DIRS)
+        for filename in sorted(filenames):
+            path = Path(dirpath) / filename
+            name = path.relative_to(ROOT).as_posix()
+            if name in excluded or any(name.startswith(entry + '/') for entry in excluded):
+                continue
+            try:
+                yield name, path.read_text(encoding='utf-8')
+            except (UnicodeDecodeError, OSError):
+                continue
+
+
 class VersionTests(unittest.TestCase):
     def test_audio_lab_matches_the_plugin_version(self):
         self.assertEqual(audio_lab.VERSION, SHORT,
@@ -122,24 +166,19 @@ class VersionTests(unittest.TestCase):
 
     def test_no_unlisted_version_labels_in_shipped_files(self):
         problems = []
-        for pattern in SHIPPED_GLOBS:
-            for path in sorted(ROOT.glob(pattern)):
-                if not path.is_file():
+        for name, text in shipped_files():
+            blanked = blank_comments(text, os.path.splitext(name)[1])
+            allowed = []
+            for label in SHIPPED_LABELS.get(name, []) + HISTORICAL_LABELS.get(name, []):
+                start = blanked.find(label)
+                while start != -1:
+                    allowed.append((start, start + len(label)))
+                    start = blanked.find(label, start + 1)
+            for match in VERSION_TOKEN.finditer(blanked):
+                if any(start <= match.start() < end for start, end in allowed):
                     continue
-                name = path.relative_to(ROOT).as_posix()
-                text = path.read_text(encoding='utf-8')
-                blanked = blank_comments(text, path.suffix)
-                allowed = []
-                for label in SHIPPED_LABELS.get(name, []) + HISTORICAL_LABELS.get(name, []):
-                    start = blanked.find(label)
-                    while start != -1:
-                        allowed.append((start, start + len(label)))
-                        start = blanked.find(label, start + 1)
-                for match in VERSION_TOKEN.finditer(blanked):
-                    if any(start <= match.start() < end for start, end in allowed):
-                        continue
-                    line = text.count('\n', 0, match.start()) + 1
-                    problems.append('%s:%d  %s' % (name, line, text.splitlines()[line - 1].strip()[:110]))
+                line = text.count('\n', 0, match.start()) + 1
+                problems.append('%s:%d  %s' % (name, line, text.splitlines()[line - 1].strip()[:110]))
         self.assertEqual(problems, [],
                          'Version labels in shipped files that SHIPPED_LABELS does not list:\n'
                          + '\n'.join(problems))
