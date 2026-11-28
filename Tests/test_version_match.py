@@ -18,7 +18,9 @@ def cmake_version():
 MAJOR, MINOR, PATCH = cmake_version()
 SHORT = MAJOR + '.' + MINOR
 FULL = SHORT + '.' + PATCH
-VERSION_TOKEN = re.compile(r'(?<![\d.])' + re.escape(SHORT) + r'(?:\.' + re.escape(PATCH) + r')?(?![\d.])')
+# Matches 9.2 and 9.2.0 but not 9.25 or 9.2.1, and still matches inside names that
+# continue after a dot ("...V9.2.settings") or a hyphen ("IDW-V9.2-Preview.png").
+VERSION_TOKEN = re.compile(r'(?<![\d.])' + re.escape(SHORT) + r'(?:\.' + re.escape(PATCH) + r')?(?!\d)(?!\.\d)')
 
 # Every hardcoded version label that reaches a user, so bumping CMakeLists.txt
 # cannot leave a stale number in an installer, a package name or the UI.
