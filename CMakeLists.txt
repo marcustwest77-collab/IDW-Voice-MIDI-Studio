@@ -114,6 +114,29 @@ if(IDW_BUILD_DAW)
     target_link_libraries(IDWDAW PRIVATE juce::juce_gui_extra juce::juce_audio_utils
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     target_compile_definitions(IDWDAW PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    # Optional approved video asset. No network downloads at configure or runtime.
+    set(IDW_STARTUP_INTRO_FILE "${CMAKE_CURRENT_SOURCE_DIR}/Resources/IDWStartupIntro.mp4"
+        CACHE FILEPATH "Approved local IDW startup MP4")
+    if(WIN32 OR APPLE)
+        target_link_libraries(IDWDAW PRIVATE juce::juce_video)
+        if(EXISTS "${IDW_STARTUP_INTRO_FILE}")
+            if(APPLE)
+                add_custom_command(TARGET IDWDAW POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_DIR:IDWDAW>/Contents/Resources"
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${IDW_STARTUP_INTRO_FILE}"
+                        "$<TARGET_BUNDLE_DIR:IDWDAW>/Contents/Resources/IDWStartupIntro.mp4"
+                    VERBATIM)
+            else()
+                add_custom_command(TARGET IDWDAW POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${IDW_STARTUP_INTRO_FILE}"
+                        "$<TARGET_FILE_DIR:IDWDAW>/IDWStartupIntro.mp4"
+                    VERBATIM)
+            endif()
+        else()
+            message(STATUS "IDW startup MP4 absent; DAW will open directly")
+        endif()
+    endif()
+
     if(WIN32)
         target_link_libraries(IDWDAW PRIVATE sapi ole32)
     endif()
