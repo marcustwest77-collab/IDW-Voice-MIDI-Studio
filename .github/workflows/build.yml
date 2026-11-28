@@ -32,6 +32,21 @@ jobs:
           python -m pip install --disable-pip-version-check --quiet pillow
           python scripts/key-logo-alpha.py --check
 
+      - name: Parse-check the PowerShell packaging scripts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in 'scripts/build-windows.ps1', 'scripts/package-audio-lab.ps1') {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              foreach ($parseError in $errors) { Write-Host "::error file=$file,line=$($parseError.Extent.StartLineNumber)::$($parseError.Message)"; $failed = $true }
+            } else { Write-Host "$file parses cleanly" }
+          }
+          if ($failed) { exit 1 }
+
       - name: Install CMake
         uses: lukka/get-cmake@latest
 
