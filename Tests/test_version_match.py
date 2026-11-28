@@ -183,6 +183,14 @@ class VersionTests(unittest.TestCase):
                          'Version labels in shipped files that SHIPPED_LABELS does not list:\n'
                          + '\n'.join(problems))
 
+    def test_excluded_paths_still_exist(self):
+        # A renamed or deleted doc leaves a stale entry that exempts nothing, and
+        # its old version names quietly rejoin the sweep. Keep the list honest.
+        missing = [entry for entry in EXCLUDED_PATHS if not (ROOT / entry).exists()]
+        self.assertEqual(missing, [],
+                         'EXCLUDED_PATHS entries that no longer exist, so they exclude nothing:\n'
+                         + '\n'.join(missing))
+
 
 if __name__ == '__main__':
     unittest.main()
