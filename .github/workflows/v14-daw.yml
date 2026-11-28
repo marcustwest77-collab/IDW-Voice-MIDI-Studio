@@ -54,6 +54,14 @@ jobs:
           if ($apps.Count -ne 1) { throw "Expected exactly one Release DAW executable; found $($apps.Count): $($apps.FullName -join ', ')" }
           New-Item -ItemType Directory -Force -Path beta-windows | Out-Null
           Copy-Item $apps[0].FullName beta-windows/IDW-DAW-V14-Beta.exe
+          $intro = Join-Path $apps[0].DirectoryName 'IDWStartupIntro.mp4'
+          if (Test-Path -LiteralPath $intro -PathType Leaf) {
+            Copy-Item -LiteralPath $intro -Destination beta-windows/IDWStartupIntro.mp4
+            Get-FileHash beta-windows/IDWStartupIntro.mp4 -Algorithm SHA256 |
+              Format-List | Out-File beta-windows/STARTUP-INTRO-SHA256.txt
+          } else {
+            Write-Warning 'Startup MP4 absent; this beta will open directly into the workstation.'
+          }
           @'
           IDW Voice MIDI Studio — V14 Windows Testing Beta
           ------------------------------------------------
