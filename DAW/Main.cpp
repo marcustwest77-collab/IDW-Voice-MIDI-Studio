@@ -5,6 +5,9 @@
 #include "LoopbackCapture.h" // experimental live capture engine; not wired to UI yet
 #include "PianoRoll.h"
 #include <JuceHeader.h>
+#if JUCE_WINDOWS || JUCE_MAC
+#include "StartupIntro.h"
+#endif
 #include "SessionModel.h"
 #include "ClipEnvelope.h"
 #include "ClipPlayback.h"
@@ -3390,24 +3393,83 @@ public:
     const juce::String getApplicationName() override {return "IDW DAW V14 Foundation";}
     const juce::String getApplicationVersion() override {return "14.0.0-dev";}
     void initialise(const juce::String&) override {
-        window=std::make_unique<MainWindow>(getApplicationName());
+        juce::PropertiesFile::Options options;
+        options.applicationName = "IDW Neo Studio Startup";
+        options.filenameSuffix = "settings";
+        options.folderName = "IDW Neo Studio";
+        options.osxLibrarySubFolder = "Application Support";
+        settings.setStorageParameters(options);
+       #if JUCE_WINDOWS || JUCE_MAC
+        if (introEnabled()) {
+            auto file = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+                            .getSiblingFile("IDWStartupIntro.mp4");
+           #if JUCE_MAC
+            file = file.getParentDirectory().getParentDirectory()
+                       .getChildFile("Resources").getChildFile("IDWStartupIntro.mp4");
+           #endif
+            intro = std::make_unique<IDWStartupIntro>([this] {
+                if (intro && intro->disableNextTime()) setIntroEnabled(false);
+                intro.reset();
+                showStudio();
+            });
+            if (intro->start(file)) return;
+            intro.reset();
+        }
+       #endif
+        showStudio();
     }
-    void shutdown() override {window.reset();}
+    void shutdown() override {
+       #if JUCE_WINDOWS || JUCE_MAC
+        intro.reset();
+       #endif
+        window.reset();
+        settings.saveIfNeeded();
+    }
     void systemRequestedQuit() override {
         if(window==nullptr || static_cast<Workstation*>(window->getContentComponent())->prepareToClose())quit();
     }
 private:
-    class MainWindow final : public juce::DocumentWindow {
+    bool introEnabled() {
+        if (auto* p = settings.getUserSettings()) return p->getBoolValue("showStartupIntro", true);
+        return true;
+    }
+    void setIntroEnabled(bool enabled) {
+        if (auto* p = settings.getUserSettings()) {
+            p->setValue("showStartupIntro", enabled);
+            settings.saveIfNeeded();
+        }
+    }
+    void showStudio() {
+        if (!window) window = std::make_unique<MainWindow>(*this, getApplicationName());
+    }
+    class MainWindow final : public juce::DocumentWindow, private juce::MenuBarModel {
     public:
-        MainWindow(juce::String name):DocumentWindow(name,juce::Colours::black,allButtons){
+        MainWindow(DAWApplication& owner, juce::String name)
+            :DocumentWindow(name,juce::Colours::black,allButtons), app(owner){
             setUsingNativeTitleBar(true);
             setContentOwned(new Workstation(),true);
+            setMenuBar(this);
             centreWithSize(getWidth(),getHeight());
             setVisible(true);
         }
+        ~MainWindow() override { setMenuBar(nullptr); }
         void closeButtonPressed() override {juce::JUCEApplication::getInstance()->systemRequestedQuit();}
+    private:
+        DAWApplication& app;
+        juce::StringArray getMenuBarNames() override { return {"Preferences"}; }
+        juce::PopupMenu getMenuForIndex(int, const juce::String&) override {
+            juce::PopupMenu menu;
+            menu.addItem(1, "Show startup intro", true, app.introEnabled());
+            return menu;
+        }
+        void menuItemSelected(int id, int) override {
+            if (id == 1) { app.setIntroEnabled(!app.introEnabled()); menuItemsChanged(); }
+        }
     };
+    juce::ApplicationProperties settings;
+   #if JUCE_WINDOWS || JUCE_MAC
+    std::unique_ptr<IDWStartupIntro> intro;
+   #endif
     std::unique_ptr<MainWindow> window;
 };
 START_JUCE_APPLICATION(DAWApplication)
-
