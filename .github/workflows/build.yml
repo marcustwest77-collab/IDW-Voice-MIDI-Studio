@@ -468,6 +468,62 @@ jobs:
           & $iscc "/DBuildRoot=$buildRoot" "/DOutputDir=$outputDir" "installer/windows/IDWVoiceMIDIStudio.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Check what the Windows installer actually contains
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setups = @(Get-ChildItem -Path 'release/Installer' -Filter 'IDW-Voice-MIDI-Studio-Setup-Windows-x64.exe' -ErrorAction SilentlyContinue)
+          if ($setups.Count -ne 1) { Write-Host "::error::release/Installer holds $($setups.Count) Windows installers instead of one"; exit 1 }
+          $setup = $setups[0]
+          if ($setup.Length -lt 1MB) { Write-Host "::error::$($setup.Name) is under 1 MB, so the real build outputs were not compiled into it"; exit 1 }
+
+          $buildRoot = (Resolve-Path 'build/IDWVoiceMIDIStudio_artefacts/Release').Path
+          $target = Join-Path $env:RUNNER_TEMP 'idw-installed'
+          if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+
+          # Run the installer itself, silently, so this reads the files it would put on a
+          # user's machine and not the build folder ISCC compiled from. The [Run] entry is
+          # marked skipifsilent, so nothing is launched once the files are in place.
+          $install = Start-Process -FilePath $setup.FullName -Wait -PassThru -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/NOICONS', "/DIR=`"$target`"")
+          if ($install.ExitCode -ne 0) { Write-Host "::error::$($setup.Name) exited with $($install.ExitCode) instead of installing"; exit 1 }
+
+          function Test-InstalledCopy {
+            param([string]$Label, [string]$Installed, [string]$Built)
+            if (-not (Test-Path -LiteralPath $Installed)) { Write-Host "::error::the installer places no $Label at $Installed"; exit 1 }
+            if (-not (Test-Path -LiteralPath $Built)) { Write-Host "::error::the build has no $Label at $Built to compare with"; exit 1 }
+            $installedLength = (Get-Item -LiteralPath $Installed).Length
+            if ($installedLength -lt 1KB) { Write-Host "::error::$Label is only $installedLength bytes once installed, so it is not the real file"; exit 1 }
+            $installedHash = (Get-FileHash -LiteralPath $Installed -Algorithm SHA256).Hash
+            $builtHash = (Get-FileHash -LiteralPath $Built -Algorithm SHA256).Hash
+            if ($installedHash -ne $builtHash) { Write-Host "::error::$Label differs between the installer and the build: $installedHash vs $builtHash"; exit 1 }
+            Write-Output $installedLength
+          }
+
+          # The standalone and the manual land under {app}, while the VST3 bundle goes to
+          # {commoncf64}, which /DIR does not move, so both places are inspected.
+          $standaloneBytes = Test-InstalledCopy -Label 'standalone' `
+            -Installed (Join-Path $target 'IDW Voice MIDI Studio.exe') `
+            -Built (Join-Path $buildRoot 'Standalone\IDW Voice MIDI Studio.exe')
+          $vst3Bytes = Test-InstalledCopy -Label 'VST3 bundle' `
+            -Installed (Join-Path $env:CommonProgramFiles 'VST3\IDW Voice MIDI Studio.vst3\Contents\x86_64-win\IDW Voice MIDI Studio.vst3') `
+            -Built (Join-Path $buildRoot 'VST3\IDW Voice MIDI Studio.vst3\Contents\x86_64-win\IDW Voice MIDI Studio.vst3')
+          $null = Test-InstalledCopy -Label 'manual' `
+            -Installed (Join-Path $target 'Documentation\USER_MANUAL.md') `
+            -Built ((Resolve-Path 'docs/USER_MANUAL.md').Path)
+
+          $installedFiles = @(Get-ChildItem -Path $target -Recurse -File)
+          foreach ($relative in @('START-HERE.html', 'docs\USER_MANUAL.md')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $target $relative))) { Write-Host "::error::the installer does not place $relative in its install folder"; exit 1 }
+          }
+
+          $uninstaller = Join-Path $target 'unins000.exe'
+          if (Test-Path -LiteralPath $uninstaller) {
+            Start-Process -FilePath $uninstaller -Wait -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') | Out-Null
+          }
+
+          Write-Host "Installed $($setup.Name) ($([math]::Round($setup.Length / 1MB, 1)) MB) and found the standalone ($([math]::Round($standaloneBytes / 1MB, 1)) MB) and the VST3 bundle ($([math]::Round($vst3Bytes / 1MB, 1)) MB) byte-identical to the build, with the manual, START-HERE.html and the docs, among its $($installedFiles.Count) installed files"
+
       - name: Stage macOS release package
         if: runner.os == 'macOS'
         run: |
