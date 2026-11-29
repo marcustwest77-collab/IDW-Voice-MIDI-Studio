@@ -255,7 +255,20 @@ jobs:
       - name: Install CMake
         uses: lukka/get-cmake@latest
 
-      - name: Cache JUCE fetch and build objects
+      - name: Cache JUCE fetch and build objects on Windows
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: build
+          # The key names the generator platform on purpose: a restored
+          # CMakeCache pins the platform it was configured with, and the build
+          # cannot gain -A x64 afterwards, so this key must change with it.
+          key: ${{ runner.os }}-build-juce9.0.2-x64-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-build-juce9.0.2-x64-
+
+      - name: Cache JUCE fetch and build objects on macOS
+        if: runner.os == 'macOS'
         uses: actions/cache@v4
         with:
           path: build
