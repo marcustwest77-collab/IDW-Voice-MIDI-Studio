@@ -483,6 +483,91 @@ jobs:
           chmod +x installer/macos/package.sh
           ./installer/macos/package.sh "build/IDWVoiceMIDIStudio_artefacts/Release" "release/Installer"
 
+      - name: Check what the macOS package and DMG actually contain
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          PKG="release/Installer/IDW-Voice-MIDI-Studio-Setup-macOS-arm64.pkg"
+          DMG="release/Installer/IDW-Voice-MIDI-Studio-macOS-arm64.dmg"
+          BUILD="build/IDWVoiceMIDIStudio_artefacts/Release"
+          WORK="$RUNNER_TEMP/macos-package-check"
+          MOUNT="$WORK/dmg"
+          rm -rf "$WORK"
+          mkdir -p "$WORK/pkg" "$MOUNT"
+          fail() { echo "::error::$*"; exit 1; }
+          detach() { hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || true; }
+          trap detach EXIT
+
+          # The package version follows CMakeLists.txt, so bumping the project version
+          # without repackaging fails here instead of shipping a stale package.
+          EXPECTED_VERSION=$(sed -n 's/^project([^)]*VERSION[[:space:]]\{1,\}\([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n 1)
+          [ -n "$EXPECTED_VERSION" ] || fail "could not read the project version from CMakeLists.txt"
+          EXPECTED_SHORT="${EXPECTED_VERSION%.*}"
+
+          # pkgutil --expand-full unpacks the payload itself, so what follows reads the
+          # files a Mac would install, not the staging folder they were copied from.
+          pkgutil --expand-full "$PKG" "$WORK/pkg"
+          PKG_ID=$(/usr/libexec/PlistBuddy -c 'Print :identifier' "$WORK/pkg/PackageInfo")
+          PKG_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :version' "$WORK/pkg/PackageInfo")
+          INSTALL_LOCATION=$(/usr/libexec/PlistBuddy -c 'Print :install-location' "$WORK/pkg/PackageInfo")
+          [ "$PKG_ID" = "com.idwent.idwvoicemidistudio.pkg" ] || fail "the package identifier is '$PKG_ID', not com.idwent.idwvoicemidistudio.pkg"
+          [ "$PKG_VERSION" = "$EXPECTED_VERSION" ] || fail "the package version is '$PKG_VERSION' but CMakeLists.txt says $EXPECTED_VERSION"
+          [ "$INSTALL_LOCATION" = "/" ] || fail "the package installs to '$INSTALL_LOCATION' instead of /"
+
+          ROOT="$WORK/pkg/Payload"
+          [ -d "$ROOT" ] || fail "$PKG carries no payload"
+          TOP_LEVEL=$(cd "$ROOT" && find . -mindepth 1 -maxdepth 1 | sed 's|^\./||' | sort | tr '\n' ' ')
+          [ "$TOP_LEVEL" = "Applications Library " ] || fail "the payload installs '$TOP_LEVEL' instead of only Applications and Library"
+
+          payload_file() {
+            [ -f "$ROOT/$1" ] || fail "the package payload is missing $1"
+            payload_bytes=$(wc -c < "$ROOT/$1" | tr -d ' ')
+            [ "$payload_bytes" -gt 1024 ] || fail "$1 is only $payload_bytes bytes inside $PKG, so it is not the real file"
+          }
+          payload_matches_build() {
+            cmp -s "$ROOT/$1" "$BUILD/$2" || fail "the package's $1 differs from the built $2"
+          }
+
+          STANDALONE="Applications/IDW Voice MIDI Studio.app/Contents/MacOS/IDW Voice MIDI Studio"
+          VST3="Library/Audio/Plug-Ins/VST3/IDW Voice MIDI Studio.vst3/Contents/MacOS/IDW Voice MIDI Studio"
+          AU="Library/Audio/Plug-Ins/Components/IDW Voice MIDI Studio.component/Contents/MacOS/IDW Voice MIDI Studio"
+          MANUAL="Library/Application Support/IDW Voice MIDI Studio/USER_MANUAL.md"
+          payload_file "$STANDALONE"
+          payload_file "$VST3"
+          payload_file "$AU"
+          payload_file "$MANUAL"
+          payload_file "Applications/IDW Voice MIDI Studio.app/Contents/Info.plist"
+          payload_file "Library/Audio/Plug-Ins/VST3/IDW Voice MIDI Studio.vst3/Contents/Info.plist"
+          payload_file "Library/Audio/Plug-Ins/Components/IDW Voice MIDI Studio.component/Contents/Info.plist"
+          [ -x "$ROOT/$STANDALONE" ] || fail "the packaged standalone has lost its executable bit"
+          [ -x "$ROOT/$VST3" ] || fail "the packaged VST3 binary has lost its executable bit"
+          [ -x "$ROOT/$AU" ] || fail "the packaged Audio Unit binary has lost its executable bit"
+          payload_matches_build "$STANDALONE" "Standalone/IDW Voice MIDI Studio.app/Contents/MacOS/IDW Voice MIDI Studio"
+          payload_matches_build "$VST3" "VST3/IDW Voice MIDI Studio.vst3/Contents/MacOS/IDW Voice MIDI Studio"
+          payload_matches_build "$AU" "AU/IDW Voice MIDI Studio.component/Contents/MacOS/IDW Voice MIDI Studio"
+          cmp -s "$ROOT/$MANUAL" docs/USER_MANUAL.md || fail "the packaged manual differs from docs/USER_MANUAL.md"
+
+          # The DMG has to carry that same installer and manual, mount under the name
+          # users see, and still describe where the contents go.
+          IMAGE_FORMAT=$(hdiutil imageinfo "$DMG" | sed -n 's/^Format: //p' | head -n 1)
+          [ "$IMAGE_FORMAT" = "UDZO" ] || fail "the DMG is '$IMAGE_FORMAT', not a compressed UDZO image"
+          hdiutil attach "$DMG" -nobrowse -readonly -quiet -mountpoint "$MOUNT"
+          VOLUME_NAME=$(diskutil info "$MOUNT" | sed -n 's/^ *Volume Name: *//p' | head -n 1)
+          [ "$VOLUME_NAME" = "IDW Voice MIDI Studio" ] || fail "the DMG mounts as '$VOLUME_NAME' instead of IDW Voice MIDI Studio"
+          ENTRIES=$(cd "$MOUNT" && find . -mindepth 1 -maxdepth 1 ! -name '.*' | sed 's|^\./||' | sort | tr '\n' ' ')
+          [ "$ENTRIES" = "$(basename "$PKG") README.txt USER_MANUAL.md " ] || fail "the DMG holds '$ENTRIES' instead of the installer, README.txt and the manual"
+          cmp -s "$MOUNT/$(basename "$PKG")" "$PKG" || fail "the installer inside the DMG differs from the one just built"
+          cmp -s "$MOUNT/USER_MANUAL.md" docs/USER_MANUAL.md || fail "the manual inside the DMG differs from docs/USER_MANUAL.md"
+          grep -qF "V$EXPECTED_SHORT" "$MOUNT/README.txt" || fail "the DMG's README.txt does not name V$EXPECTED_SHORT"
+          for destination in '/Applications' '/Library/Audio/Plug-Ins/VST3' '/Library/Audio/Plug-Ins/Components'; do
+            grep -qF "$destination" "$MOUNT/README.txt" || fail "the DMG's README.txt does not say what goes in $destination"
+          done
+          detach
+          trap - EXIT
+
+          PKG_FILES=$(find "$ROOT" -type f | wc -l | tr -d ' ')
+          echo "Unpacked $(basename "$PKG") and found the standalone app, the VST3 and AU bundles and the manual, all byte-identical to the build, among its $PKG_FILES files; the $IMAGE_FORMAT DMG mounts as \"$VOLUME_NAME\" with the same installer, the manual and a README naming V$EXPECTED_SHORT"
+
       - name: Upload install-ready release package
         uses: actions/upload-artifact@v4
         with:

@@ -52,5 +52,22 @@ hdiutil create \
   -format UDZO \
   "$OUT_DIR/$DMG_NAME"
 
-pkgutil --check-signature "$OUT_DIR/$PKG_NAME" || true
+# pkgutil reports an unsigned package as a failure ("Status: no signature", exit 1),
+# so the status is classified instead of discarded: a verifying signature is
+# reported, the intentionally unsigned CI package is reported as unsigned, and
+# anything else - a revoked or expired certificate, a damaged signature, a
+# package pkgutil cannot read - fails the run.
+signature_status=0
+signature_report="$(pkgutil --check-signature "$OUT_DIR/$PKG_NAME" 2>&1)" || signature_status=$?
+printf '%s\n' "$signature_report"
+if [ "$signature_status" -eq 0 ]; then
+  echo "$PKG_NAME is signed and its signature verifies."
+elif [ "$signature_status" -eq 1 ] && printf '%s' "$signature_report" | grep -q 'Status: no signature'; then
+  echo "$PKG_NAME is unsigned, as this CI package is until a Developer ID certificate is configured."
+else
+  echo "pkgutil --check-signature failed for $PKG_NAME (exit $signature_status):" >&2
+  printf '%s\n' "$signature_report" >&2
+  exit 1
+fi
+
 hdiutil verify "$OUT_DIR/$DMG_NAME"
