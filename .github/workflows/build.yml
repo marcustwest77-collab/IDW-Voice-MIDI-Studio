@@ -333,6 +333,63 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Download the uploaded Windows portable package
+        if: runner.os == 'Windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: IDW-Windows-portable
+          path: ${{ runner.temp }}/uploaded-portable
+
+      - name: Unpack the uploaded package and check the archive itself
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # The step above inspects the release folder before compression. This one
+          # downloads the artifact the workflow really uploaded and checks the zip
+          # that a user would get, so a truncated or squashed archive fails here.
+          $zips = @(Get-ChildItem -Path (Join-Path $env:RUNNER_TEMP 'uploaded-portable') -Recurse -File -Filter 'IDW-V*-Windows-*.zip' -ErrorAction SilentlyContinue)
+          if ($zips.Count -ne 1) { Write-Host "::error::the uploaded artifact holds $($zips.Count) portable packages instead of one"; exit 1 }
+          $zip = $zips[0]
+          if ($zip.Name -notmatch '^IDW-V[0-9]+\.[0-9]+-Windows-[0-9]{8}-[0-9]{6}\.zip$') { Write-Host "::error::the uploaded package is not named IDW-V<major.minor>-Windows-<yyyyMMdd-HHmmss>.zip: $($zip.Name)"; exit 1 }
+          if ($zip.Length -lt 1MB) { Write-Host "::error::the uploaded $($zip.Name) is under 1 MB, so the real build outputs are not in it"; exit 1 }
+          $folder = $zip.Name -replace '\.zip$', ''
+          $extract = Join-Path $env:RUNNER_TEMP 'uploaded-portable-unpacked'
+          Remove-Item -Recurse -Force $extract -ErrorAction SilentlyContinue
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $extract
+          # build-windows.ps1 compresses the release folder itself, so the archive
+          # holds one top-level folder named after the zip and nothing beside it.
+          $top = @(Get-ChildItem -Path $extract -Force)
+          if ($top.Count -ne 1 -or -not $top[0].PSIsContainer -or $top[0].Name -ne $folder) {
+            Write-Host "::error::$($zip.Name) does not unpack to the single release folder $folder"
+            exit 1
+          }
+          $root = $top[0].FullName
+          $missing = @()
+          foreach ($relative in @(
+            'Windows\Standalone\IDW Voice MIDI Studio.exe',
+            'Windows\VST3\IDW Voice MIDI Studio.vst3\Contents\x86_64-win\IDW Voice MIDI Studio.vst3',
+            'Companion\audio_lab.py',
+            'Integrations',
+            'docs\USER_MANUAL.md',
+            'START-HERE.html',
+            'START-HERE.txt',
+            'ThirdPartyNotices\JUCE-LICENSE.md',
+            'Build-Tests.log',
+            'Run-IDW.cmd')) {
+            if (-not (Test-Path (Join-Path $root $relative))) { $missing += $relative }
+          }
+          $renders = @(Get-ChildItem (Join-Path $root 'Previews') -Filter 'IDW-V*.png' -ErrorAction SilentlyContinue)
+          if ($renders.Count -ne 5) { $missing += "Previews holding 5 IDW-V*.png renders (found $($renders.Count))" }
+          if ($missing.Count -gt 0) { Write-Host "::error::$($zip.Name) is missing from inside the archive: $($missing -join ', ')"; exit 1 }
+          foreach ($relative in @('Windows\Standalone\IDW Voice MIDI Studio.exe', 'Windows\VST3\IDW Voice MIDI Studio.vst3\Contents\x86_64-win\IDW Voice MIDI Studio.vst3', 'Companion\audio_lab.py')) {
+            $length = (Get-Item (Join-Path $root $relative)).Length
+            if ($length -lt 1KB) { Write-Host "::error::$relative is only $length bytes inside $($zip.Name), so the archive does not hold the real file"; exit 1 }
+          }
+          $launcher = Get-Content (Join-Path $root 'Run-IDW.cmd') -Raw
+          if ($launcher -notmatch [regex]::Escape('%~dp0Windows\Standalone\IDW Voice MIDI Studio.exe')) { Write-Host "::error::the Run-IDW.cmd inside $($zip.Name) does not launch the packaged standalone"; exit 1 }
+          $files = @(Get-ChildItem -Path $root -Recurse -File)
+          Write-Host "Unpacked the uploaded $($zip.Name) ($([math]::Round($zip.Length / 1MB, 1)) MB) and found the standalone, the VST3 bundle, Companion, docs and $($renders.Count) renders inside its $($files.Count) files"
+
       - name: Upload editor renders
         if: always()
         uses: actions/upload-artifact@v4
