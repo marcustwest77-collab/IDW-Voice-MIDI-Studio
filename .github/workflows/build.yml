@@ -493,7 +493,7 @@ jobs:
           WORK="$RUNNER_TEMP/macos-package-check"
           MOUNT="$WORK/dmg"
           rm -rf "$WORK"
-          mkdir -p "$WORK/pkg" "$MOUNT"
+          mkdir -p "$WORK" "$MOUNT"
           fail() { echo "::error::$*"; exit 1; }
           detach() { hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || true; }
           trap detach EXIT
@@ -505,7 +505,8 @@ jobs:
           EXPECTED_SHORT="${EXPECTED_VERSION%.*}"
 
           # pkgutil --expand-full unpacks the payload itself, so what follows reads the
-          # files a Mac would install, not the staging folder they were copied from.
+          # files a Mac would install, not the staging folder they were copied from. It
+          # creates its own destination and refuses one that already exists.
           pkgutil --expand-full "$PKG" "$WORK/pkg"
           PKG_ID=$(/usr/libexec/PlistBuddy -c 'Print :identifier' "$WORK/pkg/PackageInfo")
           PKG_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :version' "$WORK/pkg/PackageInfo")
