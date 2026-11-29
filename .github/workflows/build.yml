@@ -105,10 +105,11 @@ jobs:
           if (@($release).Count -ne 1) { Write-Host "::error::build-windows.ps1 created $($release.Count) release folders instead of one"; exit 1 }
           Test-Release $release 'stub licence from the build tree'
           $cmakeArgs = Get-Content $env:STUB_CMAKE_LOG -Raw
-          foreach ($expected in @("-B $buildDefault", '-G "Visual Studio 17 2022"', '-A x64', '-DBUILD_TESTING=ON', "--build $buildDefault --config Release --parallel 3")) {
+          foreach ($expected in @("-B $buildDefault", '-A x64', '-DBUILD_TESTING=ON', "--build $buildDefault --config Release --parallel 3")) {
             if ($cmakeArgs -notmatch [regex]::Escape($expected)) { Write-Host "::error::build-windows.ps1 never called cmake with: $expected"; exit 1 }
           }
           if ($cmakeArgs -match 'IDW_JUCE_PATH') { Write-Host '::error::build-windows.ps1 passed -DIDW_JUCE_PATH without -JucePath'; exit 1 }
+          if ($cmakeArgs -match '\s-G\s') { Write-Host '::error::build-windows.ps1 pins a Visual Studio generator, so it fails where that version is not installed'; exit 1 }
           $ctestArgs = Get-Content $env:STUB_CTEST_LOG -Raw
           if ($ctestArgs -notmatch [regex]::Escape("--test-dir $buildDefault -C Release --output-on-failure")) { Write-Host '::error::build-windows.ps1 never ran ctest on the build directory it was given'; exit 1 }
           Start-Sleep -Seconds 2
@@ -264,10 +265,10 @@ jobs:
 
       - name: Configure on Windows
         if: runner.os == 'Windows'
-        # Name the generator and platform the packaging script uses, so its
-        # configure step can reuse this build directory instead of conflicting
-        # with a generator this step left implicit.
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+        # No -G here or in the packaging script: a pinned Visual Studio generator
+        # breaks as soon as the runner image ships a different version, and the
+        # cached build directory pins whichever generator CMake chose first.
+        run: cmake -S . -B build -A x64 -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
 
       - name: Configure on macOS
         if: runner.os == 'macOS'

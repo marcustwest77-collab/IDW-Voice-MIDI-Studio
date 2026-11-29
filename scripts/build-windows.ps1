@@ -5,7 +5,7 @@ $cmake = Get-Command cmake -ErrorAction SilentlyContinue
 if (-not $cmake) {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (Test-Path $vswhere) {
-        $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        $vs = & $vswhere -latest -version '[17.0,19.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
         if ($vs) {
             $candidate = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin'
             if (Test-Path (Join-Path $candidate 'cmake.exe')) { $env:PATH = "$candidate;$env:PATH" }
@@ -13,7 +13,10 @@ if (-not $cmake) {
     }
 }
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) { throw 'Install Visual Studio 2022 Desktop development with C++, including CMake tools and a Windows SDK. Then retry.' }
-$configure = @('-S', '.', '-B', $BuildDirectory, '-G', 'Visual Studio 17 2022', '-A', 'x64', '-DBUILD_TESTING=ON')
+# No -G: let CMake pick the newest installed Visual Studio with C++ tools, so the
+# script works with VS 2022 or a later version instead of failing on a machine that
+# does not have the one version this line used to name.
+$configure = @('-S', '.', '-B', $BuildDirectory, '-A', 'x64', '-DBUILD_TESTING=ON')
 if ($JucePath) { $configure += "-DIDW_JUCE_PATH=$JucePath" }
 & cmake @configure
 if ($LASTEXITCODE -ne 0) { throw 'Configuration failed. Check C++ tools, Windows SDK, Git and internet access, or supply -JucePath.' }
