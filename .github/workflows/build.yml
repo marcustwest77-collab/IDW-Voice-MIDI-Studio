@@ -47,6 +47,35 @@ jobs:
           }
           if ($failed) { exit 1 }
 
+      - name: Compile the Windows installer against a stub build folder
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $found = Get-ChildItem "C:\Program Files*\Inno Setup*\ISCC.exe" | Select-Object -First 1
+            if (-not $found) { throw "Inno Setup compiler not found" }
+            $iscc = $found.FullName
+          }
+          $stubRoot = Join-Path $env:RUNNER_TEMP "stub-build"
+          $stubVst3 = Join-Path $stubRoot "VST3\IDW Voice MIDI Studio.vst3\Contents\x86_64-win"
+          $stubOutput = Join-Path $env:RUNNER_TEMP "stub-installer"
+          New-Item -ItemType Directory -Force -Path (Join-Path $stubRoot "Standalone"), $stubVst3, $stubOutput | Out-Null
+          Set-Content -Path (Join-Path $stubRoot "Standalone\IDW Voice MIDI Studio.exe") -Value "stub" -Encoding ascii
+          Set-Content -Path (Join-Path $stubVst3 "IDW Voice MIDI Studio.vst3") -Value "stub" -Encoding ascii
+          & $iscc /Qp "/DBuildRoot=$stubRoot" "/DOutputDir=$stubOutput" "installer/windows/IDWVoiceMIDIStudio.iss"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::ISCC could not compile installer/windows/IDWVoiceMIDIStudio.iss (missing or bad [Files] source, or a script error)"; exit 1 }
+          $setup = Join-Path $stubOutput "IDW-Voice-MIDI-Studio-Setup-Windows-x64.exe"
+          if (-not (Test-Path $setup)) { Write-Host "::error::ISCC reported success but wrote no setup program to $stubOutput"; exit 1 }
+          $cmakeVersion = (Select-String -Path "CMakeLists.txt" -Pattern 'project\(IDWVoiceMIDIStudio VERSION ([0-9]+\.[0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
+          $issVersion = (Select-String -Path "installer/windows/IDWVoiceMIDIStudio.iss" -Pattern '#define AppVersion "([^"]+)"').Matches[0].Groups[1].Value
+          if ($issVersion -ne $cmakeVersion) {
+            Write-Host "::error file=installer/windows/IDWVoiceMIDIStudio.iss::AppVersion $issVersion does not match project VERSION $cmakeVersion in CMakeLists.txt"
+            exit 1
+          }
+          Write-Host "ISCC compiled the installer against a stub build folder with AppVersion $issVersion"
+
       - name: Install CMake
         uses: lukka/get-cmake@latest
 
