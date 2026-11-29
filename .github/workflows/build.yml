@@ -508,15 +508,24 @@ jobs:
           # files a Mac would install, not the staging folder they were copied from. It
           # creates its own destination and refuses one that already exists.
           pkgutil --expand-full "$PKG" "$WORK/pkg"
-          PKG_ID=$(/usr/libexec/PlistBuddy -c 'Print :identifier' "$WORK/pkg/PackageInfo")
-          PKG_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :version' "$WORK/pkg/PackageInfo")
-          INSTALL_LOCATION=$(/usr/libexec/PlistBuddy -c 'Print :install-location' "$WORK/pkg/PackageInfo")
+          # pkgutil writes the older <pkg-info> form, whose identifier, version and
+          # install location are attributes of that element rather than a dictionary.
+          PKG_INFO="$WORK/pkg/PackageInfo"
+          [ -f "$PKG_INFO" ] || fail "$PKG has no PackageInfo"
+          pkg_info_attr() { tr '\n' ' ' < "$PKG_INFO" | sed -n "s/.*[[:space:]]$1=\"\([^\"]*\)\".*/\1/p"; }
+          PKG_ID=$(pkg_info_attr identifier)
+          PKG_VERSION=$(pkg_info_attr version)
+          INSTALL_LOCATION=$(pkg_info_attr install-location)
           [ "$PKG_ID" = "com.idwent.idwvoicemidistudio.pkg" ] || fail "the package identifier is '$PKG_ID', not com.idwent.idwvoicemidistudio.pkg"
           [ "$PKG_VERSION" = "$EXPECTED_VERSION" ] || fail "the package version is '$PKG_VERSION' but CMakeLists.txt says $EXPECTED_VERSION"
           [ "$INSTALL_LOCATION" = "/" ] || fail "the package installs to '$INSTALL_LOCATION' instead of /"
 
           ROOT="$WORK/pkg/Payload"
-          [ -d "$ROOT" ] || fail "$PKG carries no payload"
+          if [ ! -d "$ROOT" ]; then
+            echo "the expanded package holds:"
+            find "$WORK/pkg" -maxdepth 2
+            fail "$PKG carries no payload at Payload/"
+          fi
           TOP_LEVEL=$(cd "$ROOT" && find . -mindepth 1 -maxdepth 1 | sed 's|^\./||' | sort | tr '\n' ' ')
           [ "$TOP_LEVEL" = "Applications Library " ] || fail "the payload installs '$TOP_LEVEL' instead of only Applications and Library"
 
