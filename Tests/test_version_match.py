@@ -44,10 +44,10 @@ SHIPPED_LABELS = {
     'START-HERE.html': ['<title>IDW V%s setup</title>' % SHORT,
                         '<h1>IDW Voice MIDI Studio V%s</h1>' % SHORT,
                         'href="docs/V%s-AUDIO-LAB.md"' % SHORT],
+    # The manual's settings file and folder names are not pinned here: they are
+    # derived from Source/SettingsMigration.h by labels_for() below.
     'docs/USER_MANUAL.md': ['It documents version %s.' % SHORT, 'this V%s package' % SHORT,
-                            '`docs/V%s-AUDIO-LAB.md`' % SHORT,
-                            '`IDW Voice MIDI Studio V%s.settings`' % SHORT,
-                            '%APPDATA%' + '\\IDW Voice MIDI Studio V' + SHORT + '\\'],
+                            '`docs/V%s-AUDIO-LAB.md`' % SHORT],
     'docs/FL_STUDIO_SETUP.md': ['# IDW V%s + FL Studio' % SHORT],
     'README.md': ['this V%s package' % SHORT, '`docs/V%s-AUDIO-LAB.md`' % SHORT],
 }
@@ -146,6 +146,37 @@ def shipped_files():
                 continue
 
 
+SETTINGS_HEADER = 'Source/SettingsMigration.h'
+MANUAL = 'docs/USER_MANUAL.md'
+
+
+def settings_names():
+    """The settings names exactly as Source/SettingsMigration.h defines them."""
+    text = (ROOT / SETTINGS_HEADER).read_text(encoding='utf-8')
+    names = dict(re.findall(r'inline constexpr const char\* (\w+)\s*=\s*"([^"]*)"', text))
+    missing = {'currentSettingsName', 'legacySettingsName', 'devBuildSettingsFileName'} - set(names)
+    if missing:
+        raise AssertionError('%s no longer defines %s' % (SETTINGS_HEADER, ', '.join(sorted(missing))))
+    return names
+
+
+def settings_labels():
+    """Names the manual must use, built from the header instead of pinned text."""
+    names = settings_names()
+    current = names['currentSettingsName']
+    return ['`%s.settings`' % current,               # the properties file
+            '%APPDATA%' + '\\' + current + '\\',     # the folder Windows keeps it in
+            '`%s.settings`' % names['legacySettingsName'],
+            '`%s`' % names['devBuildSettingsFileName']]
+
+
+def labels_for(name):
+    labels = list(SHIPPED_LABELS.get(name, [])) + list(HISTORICAL_LABELS.get(name, []))
+    if name == MANUAL:
+        labels += settings_labels()
+    return labels
+
+
 class VersionTests(unittest.TestCase):
     def test_audio_lab_matches_the_plugin_version(self):
         self.assertEqual(audio_lab.VERSION, SHORT,
@@ -164,12 +195,26 @@ class VersionTests(unittest.TestCase):
                                   '%s has a version label that no longer matches %s in CMakeLists.txt'
                                   % (name, FULL))
 
+    def test_manual_settings_names_match_settings_migration(self):
+        names = settings_names()
+        manual = (ROOT / MANUAL).read_text(encoding='utf-8')
+        for label in settings_labels():
+            with self.subTest(label=label):
+                self.assertIn(label, manual,
+                              '%s must use the settings names from %s' % (MANUAL, SETTINGS_HEADER))
+        described = set(re.findall(r'IDW Voice MIDI Studio V[0-9.]+\.settings', manual))
+        expected = {names['currentSettingsName'] + '.settings',
+                    names['legacySettingsName'] + '.settings',
+                    names['devBuildSettingsFileName']}
+        self.assertEqual(described, expected,
+                         '%s describes settings file names that %s does not use' % (MANUAL, SETTINGS_HEADER))
+
     def test_no_unlisted_version_labels_in_shipped_files(self):
         problems = []
         for name, text in shipped_files():
             blanked = blank_comments(text, os.path.splitext(name)[1])
             allowed = []
-            for label in SHIPPED_LABELS.get(name, []) + HISTORICAL_LABELS.get(name, []):
+            for label in labels_for(name):
                 start = blanked.find(label)
                 while start != -1:
                     allowed.append((start, start + len(label)))
