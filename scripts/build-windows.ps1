@@ -1,4 +1,4 @@
-param([string]$JucePath = "", [string]$BuildDirectory = "build-win-6")
+param([string]$JucePath = "", [string]$BuildDirectory = "build")
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $cmake = Get-Command cmake -ErrorAction SilentlyContinue

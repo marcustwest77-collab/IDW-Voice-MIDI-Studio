@@ -121,6 +121,29 @@ jobs:
           $cmakeArgs = Get-Content $env:STUB_CMAKE_LOG -Raw
           if ($cmakeArgs -notmatch [regex]::Escape("-DIDW_JUCE_PATH=$juceStub")) { Write-Host '::error::build-windows.ps1 dropped -JucePath instead of passing it to cmake'; exit 1 }
           Write-Host "build-windows.ps1 packaged $($renders.Count) renders twice from stub artefacts"
+          # BUILD-WINDOWS.cmd and the README call the script with no arguments, so
+          # exercise that shape too. The stub packages go first, so the real run's
+          # upload below cannot pick one up, and the run happens in a throwaway copy
+          # so its default 'build' directory cannot seed the real build this job does.
+          Get-ChildItem -Force -Path 'IDW-V*-Windows-*' | Remove-Item -Recurse -Force
+          $copy = Join-Path $env:RUNNER_TEMP 'idw-default-run'
+          Remove-Item -Recurse -Force $copy -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $copy | Out-Null
+          Get-ChildItem -Force | Where-Object { $_.Name -ne '.git' } | Copy-Item -Destination $copy -Recurse
+          New-StubBuild (Join-Path $copy 'build') 'stub licence from the build tree'
+          Remove-Item $env:STUB_CMAKE_LOG, $env:STUB_CTEST_LOG -ErrorAction SilentlyContinue
+          Push-Location $copy
+          try {
+            $before = @(Get-ChildItem -Directory -Name)
+            & ./scripts/build-windows.ps1
+            $release = @(Get-ChildItem -Directory -Name) | Where-Object { $before -notcontains $_ }
+            if (@($release).Count -ne 1) { Write-Host "::error::build-windows.ps1 with no arguments created $($release.Count) release folders instead of one"; exit 1 }
+            Test-Release $release 'stub licence from the build tree'
+            $cmakeArgs = Get-Content $env:STUB_CMAKE_LOG -Raw
+            if ($cmakeArgs -notmatch [regex]::Escape('-B build ')) { Write-Host "::error::build-windows.ps1 with no -BuildDirectory did not use its default 'build' directory"; exit 1 }
+          } finally { Pop-Location }
+          if (Test-Path 'build') { Write-Host '::error::the no-argument run wrote into the repository build directory'; exit 1 }
+          Write-Host 'build-windows.ps1 with no arguments defaulted to build/'
 
       - name: Run package-audio-lab.ps1 against stub artefacts
         if: runner.os == 'Windows'
@@ -239,7 +262,15 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-build-juce9.0.2-
 
-      - name: Configure
+      - name: Configure on Windows
+        if: runner.os == 'Windows'
+        # Name the generator and platform the packaging script uses, so its
+        # configure step can reuse this build directory instead of conflicting
+        # with a generator this step left implicit.
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure on macOS
+        if: runner.os == 'macOS'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
@@ -247,6 +278,46 @@ jobs:
 
       - name: Run regression tests
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Run build-windows.ps1 against the real build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $before = @(Get-ChildItem -File -Filter 'IDW-V*-Windows-*.zip' -Name)
+          & ./scripts/build-windows.ps1 -BuildDirectory build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zips = @(Get-ChildItem -File -Filter 'IDW-V*-Windows-*.zip' -Name) | Where-Object { $before -notcontains $_ }
+          if ($zips.Count -ne 1) { Write-Host "::error::build-windows.ps1 produced $($zips.Count) portable packages instead of one"; exit 1 }
+          $zip = $zips[0]
+          $folder = $zip -replace '\.zip$', ''
+          $missing = @()
+          foreach ($relative in @(
+            'Windows\Standalone\IDW Voice MIDI Studio.exe',
+            'Windows\VST3\IDW Voice MIDI Studio.vst3\Contents\x86_64-win\IDW Voice MIDI Studio.vst3',
+            'Companion\audio_lab.py',
+            'Integrations',
+            'docs\USER_MANUAL.md',
+            'START-HERE.html',
+            'START-HERE.txt',
+            'ThirdPartyNotices\JUCE-LICENSE.md',
+            'Build-Tests.log',
+            'Run-IDW.cmd')) {
+            if (-not (Test-Path (Join-Path $folder $relative))) { $missing += $relative }
+          }
+          if ($missing.Count -gt 0) { Write-Host "::error::the real package is missing: $($missing -join ', ')"; exit 1 }
+          $renders = @(Get-ChildItem (Join-Path $folder 'Previews') -Filter 'IDW-V*.png' -ErrorAction SilentlyContinue)
+          if ($renders.Count -ne 5) { Write-Host "::error::the real package holds $($renders.Count) editor renders in Previews instead of 5"; exit 1 }
+          if ((Get-Item $zip).Length -lt 1MB) { Write-Host "::error::$zip is under 1 MB, so the real build outputs were not packaged"; exit 1 }
+          Write-Host "Packaged the real build into $zip ($([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB) with the VST3 bundle, Companion, docs and $($renders.Count) renders"
+
+      - name: Upload the Windows portable package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: IDW-Windows-portable
+          path: IDW-V*-Windows-*.zip
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload editor renders
         if: always()
