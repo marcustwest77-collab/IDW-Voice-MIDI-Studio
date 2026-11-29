@@ -47,6 +47,158 @@ jobs:
           }
           if ($failed) { exit 1 }
 
+      - name: Run build-windows.ps1 against stub artefacts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stub = Join-Path $env:RUNNER_TEMP 'stub-tools'
+          $buildDefault = Join-Path $env:RUNNER_TEMP 'idw-build-default'
+          $buildJuce = Join-Path $env:RUNNER_TEMP 'idw-build-juce'
+          $juceStub = Join-Path $env:RUNNER_TEMP 'juce-stub'
+          $env:STUB_CMAKE_LOG = Join-Path $env:RUNNER_TEMP 'stub-cmake.log'
+          $env:STUB_CTEST_LOG = Join-Path $env:RUNNER_TEMP 'stub-ctest.log'
+          Remove-Item $env:STUB_CMAKE_LOG, $env:STUB_CTEST_LOG -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stub, $juceStub | Out-Null
+          Set-Content -Path (Join-Path $juceStub 'LICENSE.md') -Value 'stub licence from -JucePath' -Encoding ascii
+          Set-Content -Path (Join-Path $stub 'cmake.cmd') -Encoding ascii -Value @(
+            '@echo off',
+            'echo %*>>"%STUB_CMAKE_LOG%"',
+            'exit /b 0'
+          )
+          Set-Content -Path (Join-Path $stub 'ctest.cmd') -Encoding ascii -Value @(
+            '@echo off',
+            'echo %*>>"%STUB_CTEST_LOG%"',
+            'exit /b 0'
+          )
+          $env:PATH = "$stub;$env:PATH"
+          $script = Get-Content 'scripts/build-windows.ps1' -Raw
+          $renderList = [regex]::Match($script, '\$renders = @\(([^)]*)\)').Groups[1].Value
+          $renders = @([regex]::Matches($renderList, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+          if ($renders.Count -lt 5) { Write-Host '::error file=scripts/build-windows.ps1::Could not read the editor render names the script requires'; exit 1 }
+          function New-StubBuild([string]$root, [string]$licence) {
+            $artefacts = Join-Path $root 'IDWVoiceMIDIStudio_artefacts\Release'
+            $vst3 = Join-Path $artefacts 'VST3\IDW Voice MIDI Studio.vst3\Contents\x86_64-win'
+            New-Item -ItemType Directory -Force -Path (Join-Path $artefacts 'Standalone'), $vst3, (Join-Path $root 'Testing\Temporary'), (Join-Path $root '_deps\juce-src') | Out-Null
+            Set-Content -Path (Join-Path $artefacts 'Standalone\IDW Voice MIDI Studio.exe') -Value 'stub standalone' -Encoding ascii
+            Set-Content -Path (Join-Path $vst3 'IDW Voice MIDI Studio.vst3') -Value 'stub plugin' -Encoding ascii
+            Set-Content -Path (Join-Path $root 'Testing\Temporary\LastTest.log') -Value 'stub ctest log' -Encoding ascii
+            Set-Content -Path (Join-Path $root '_deps\juce-src\LICENSE.md') -Value $licence -Encoding ascii
+            foreach ($render in $renders) { Set-Content -Path (Join-Path $root $render) -Value 'stub render' -Encoding ascii }
+          }
+          function Test-Release([string]$folder, [string]$licence) {
+            $missing = @()
+            foreach ($relative in @('Windows\Standalone\IDW Voice MIDI Studio.exe', 'Windows\VST3\IDW Voice MIDI Studio.vst3', 'Companion', 'Integrations', 'docs', 'START-HERE.html', 'START-HERE.txt', 'ThirdPartyNotices\JUCE-LICENSE.md', 'Build-Tests.log', 'Run-IDW.cmd')) {
+              if (-not (Test-Path (Join-Path $folder $relative))) { $missing += $relative }
+            }
+            foreach ($render in $renders) { if (-not (Test-Path (Join-Path $folder (Join-Path 'Previews' $render)))) { $missing += "Previews\$render" } }
+            if (-not (Test-Path "$folder.zip")) { $missing += "$folder.zip" }
+            if ($missing.Count -gt 0) { Write-Host "::error::build-windows.ps1 left these out of its release package: $($missing -join ', ')"; exit 1 }
+            $copied = (Get-Content (Join-Path $folder 'ThirdPartyNotices\JUCE-LICENSE.md') -Raw).Trim()
+            if ($copied -ne $licence) { Write-Host "::error::build-windows.ps1 copied the JUCE licence from the wrong place: $copied"; exit 1 }
+            $launcher = Get-Content (Join-Path $folder 'Run-IDW.cmd') -Raw
+            if ($launcher -notmatch [regex]::Escape('%~dp0Windows\Standalone\IDW Voice MIDI Studio.exe')) { Write-Host '::error::Run-IDW.cmd does not launch the packaged standalone'; exit 1 }
+          }
+          New-StubBuild $buildDefault 'stub licence from the build tree'
+          $before = @(Get-ChildItem -Directory -Name)
+          & ./scripts/build-windows.ps1 -BuildDirectory $buildDefault
+          $release = @(Get-ChildItem -Directory -Name) | Where-Object { $before -notcontains $_ }
+          if (@($release).Count -ne 1) { Write-Host "::error::build-windows.ps1 created $($release.Count) release folders instead of one"; exit 1 }
+          Test-Release $release 'stub licence from the build tree'
+          $cmakeArgs = Get-Content $env:STUB_CMAKE_LOG -Raw
+          foreach ($expected in @("-B $buildDefault", '-G "Visual Studio 17 2022"', '-A x64', '-DBUILD_TESTING=ON', "--build $buildDefault --config Release --parallel 3")) {
+            if ($cmakeArgs -notmatch [regex]::Escape($expected)) { Write-Host "::error::build-windows.ps1 never called cmake with: $expected"; exit 1 }
+          }
+          if ($cmakeArgs -match 'IDW_JUCE_PATH') { Write-Host '::error::build-windows.ps1 passed -DIDW_JUCE_PATH without -JucePath'; exit 1 }
+          $ctestArgs = Get-Content $env:STUB_CTEST_LOG -Raw
+          if ($ctestArgs -notmatch [regex]::Escape("--test-dir $buildDefault -C Release --output-on-failure")) { Write-Host '::error::build-windows.ps1 never ran ctest on the build directory it was given'; exit 1 }
+          Start-Sleep -Seconds 2
+          New-StubBuild $buildJuce 'stub licence from the build tree'
+          $before = @(Get-ChildItem -Directory -Name)
+          & ./scripts/build-windows.ps1 -BuildDirectory $buildJuce -JucePath $juceStub
+          $release = @(Get-ChildItem -Directory -Name) | Where-Object { $before -notcontains $_ }
+          if (@($release).Count -ne 1) { Write-Host "::error::build-windows.ps1 created $($release.Count) release folders instead of one"; exit 1 }
+          Test-Release $release 'stub licence from -JucePath'
+          $cmakeArgs = Get-Content $env:STUB_CMAKE_LOG -Raw
+          if ($cmakeArgs -notmatch [regex]::Escape("-DIDW_JUCE_PATH=$juceStub")) { Write-Host '::error::build-windows.ps1 dropped -JucePath instead of passing it to cmake'; exit 1 }
+          Write-Host "build-windows.ps1 packaged $($renders.Count) renders twice from stub artefacts"
+
+      - name: Run package-audio-lab.ps1 against stub artefacts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $script = Get-Content 'scripts/package-audio-lab.ps1' -Raw
+          $lyricsName = [regex]::Match($script, 'lyricsPreview = Join-Path \$PWD ([^\r\n]+)').Groups[1].Value.Trim().Trim("'")
+          if (-not $lyricsName) { Write-Host '::error file=scripts/package-audio-lab.ps1::Could not read the lyrics preview name the script requires'; exit 1 }
+          $stubPy = Join-Path $env:RUNNER_TEMP 'stub-py'
+          $stubExeDir = Join-Path $env:RUNNER_TEMP 'stub-audio-lab'
+          New-Item -ItemType Directory -Force -Path $stubPy, $stubExeDir | Out-Null
+          $env:STUB_PY_LOG = Join-Path $env:RUNNER_TEMP 'stub-python.log'
+          $env:STUB_AUDIO_LAB_EXE = Join-Path $stubExeDir 'IDW-Audio-Lab.exe'
+          $env:STUB_LYRICS_NAME = $lyricsName
+          Set-Content -Path (Join-Path $stubPy 'python.cmd') -Encoding ascii -Value @(
+            '@echo off',
+            'echo %*>>"%STUB_PY_LOG%"',
+            'if /I "%~1"=="-m" if /I "%~2"=="PyInstaller" goto pyinstaller',
+            'if /I "%~1"=="scripts/fetch-speech-model.py" goto speechmodel',
+            'if /I "%~1"=="scripts/runtime-notices.py" goto notices',
+            'exit /b 0',
+            ':speechmodel',
+            'if not exist "speech-model" mkdir "speech-model"',
+            'exit /b 0',
+            ':notices',
+            'if not exist "audio-lab-dist\IDW-Audio-Lab\Third-Party" mkdir "audio-lab-dist\IDW-Audio-Lab\Third-Party"',
+            'exit /b 0',
+            ':pyinstaller',
+            'if not exist "audio-lab-dist\IDW-Audio-Lab\Third-Party" mkdir "audio-lab-dist\IDW-Audio-Lab\Third-Party"',
+            'copy /Y "%STUB_AUDIO_LAB_EXE%" "audio-lab-dist\IDW-Audio-Lab\IDW-Audio-Lab.exe" >nul',
+            'exit /b 0'
+          )
+          $source = Join-Path $stubExeDir 'StubAudioLab.cs'
+          Set-Content -Path $source -Encoding ascii -Value @(
+            'using System;',
+            'using System.IO;',
+            'class StubAudioLab {',
+            '    static int Main(string[] args) {',
+            '        string report = null, preview = null, speech = null;',
+            '        for (int i = 0; i + 1 < args.Length; i++) {',
+            '            if (args[i] == "--test-report") report = args[i + 1];',
+            '            else if (args[i] == "--preview-path") preview = args[i + 1];',
+            '            else if (args[i] == "--speech-test") speech = args[i + 1];',
+            '        }',
+            '        if (report == null || preview == null || speech == null) {',
+            '            Console.Error.WriteLine("stub was not given --test-report, --preview-path and --speech-test");',
+            '            return 3;',
+            '        }',
+            '        File.WriteAllText(report, "PASS packaged Tk GUI startup" + Environment.NewLine);',
+            '        File.WriteAllBytes(preview, new byte[] { 137, 80, 78, 71 });',
+            '        File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(preview), Environment.GetEnvironmentVariable("STUB_LYRICS_NAME")), new byte[] { 137, 80, 78, 71 });',
+            '        File.WriteAllBytes(speech, new byte[] { 82, 73, 70, 70 });',
+            '        return 0;',
+            '    }',
+            '}'
+          )
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path $csc)) {
+            $found = Get-ChildItem (Join-Path $env:WINDIR 'Microsoft.NET') -Recurse -Filter csc.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $found) { Write-Host '::error::No csc.exe on this runner, so the packaged Audio Lab stub cannot be built'; exit 1 }
+            $csc = $found.FullName
+          }
+          & $csc /nologo /target:exe "/out:$($env:STUB_AUDIO_LAB_EXE)" $source
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $env:STUB_AUDIO_LAB_EXE)) { Write-Host '::error::csc could not build the packaged Audio Lab stub'; exit 1 }
+          $env:PATH = "$stubPy;$env:PATH"
+          & ./scripts/package-audio-lab.ps1
+          $missing = @()
+          foreach ($pattern in @('audio-lab-packaged-test.txt', 'IDW-V*-Take-Editor.png', 'IDW-V*-Lyrics.png', 'speech-test.wav')) {
+            if (-not (Get-ChildItem -Path . -Filter $pattern -ErrorAction SilentlyContinue)) { $missing += $pattern }
+          }
+          if ($missing.Count -gt 0) { Write-Host "::error::package-audio-lab.ps1 did not leave these behind: $($missing -join ', ')"; exit 1 }
+          if (-not (Select-String -Path 'audio-lab-packaged-test.txt' -SimpleMatch 'PASS packaged Tk GUI startup' -Quiet)) { Write-Host '::error::the packaged Audio Lab EXE stub was not given the test report path'; exit 1 }
+          $calls = Get-Content $env:STUB_PY_LOG -Raw
+          foreach ($expected in @('-m pip install pyinstaller==6.16.0', '-m PyInstaller', '--name IDW-Audio-Lab', '--distpath audio-lab-dist', '--workpath audio-lab-build', '--add-data', '--collect-all vosk', '--exclude-module tensorflow', 'scripts/fetch-speech-model.py', 'scripts/runtime-notices.py audio-lab-dist/IDW-Audio-Lab/Third-Party')) {
+            if ($calls -notmatch [regex]::Escape($expected)) { Write-Host "::error::package-audio-lab.ps1 never called python with: $expected"; exit 1 }
+          }
+          Write-Host 'package-audio-lab.ps1 packaged, ran and checked its stub EXE'
+
       - name: Compile the Windows installer against a stub build folder
         if: runner.os == 'Windows'
         shell: pwsh
