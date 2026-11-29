@@ -300,9 +300,9 @@ jobs:
           $before = @(Get-ChildItem -File -Filter 'IDW-V*-Windows-*.zip' -Name)
           & ./scripts/build-windows.ps1 -BuildDirectory build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $zips = @(Get-ChildItem -File -Filter 'IDW-V*-Windows-*.zip' -Name) | Where-Object { $before -notcontains $_ }
+          $zips = @(Get-ChildItem -File -Filter 'IDW-V*-Windows-*.zip' -Name | Where-Object { $before -notcontains $_ })
           if ($zips.Count -ne 1) { Write-Host "::error::build-windows.ps1 produced $($zips.Count) portable packages instead of one"; exit 1 }
-          $zip = $zips[0]
+          $zip = [string]$zips[0]
           $folder = $zip -replace '\.zip$', ''
           $missing = @()
           foreach ($relative in @(
