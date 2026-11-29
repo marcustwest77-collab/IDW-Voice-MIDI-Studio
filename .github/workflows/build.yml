@@ -62,12 +62,12 @@ jobs:
           Set-Content -Path (Join-Path $juceStub 'LICENSE.md') -Value 'stub licence from -JucePath' -Encoding ascii
           Set-Content -Path (Join-Path $stub 'cmake.cmd') -Encoding ascii -Value @(
             '@echo off',
-            'echo %*>>"%STUB_CMAKE_LOG%"',
+            'echo %* >>"%STUB_CMAKE_LOG%"',
             'exit /b 0'
           )
           Set-Content -Path (Join-Path $stub 'ctest.cmd') -Encoding ascii -Value @(
             '@echo off',
-            'echo %*>>"%STUB_CTEST_LOG%"',
+            'echo %* >>"%STUB_CTEST_LOG%"',
             'exit /b 0'
           )
           $env:PATH = "$stub;$env:PATH"
@@ -137,7 +137,7 @@ jobs:
           $env:STUB_LYRICS_NAME = $lyricsName
           Set-Content -Path (Join-Path $stubPy 'python.cmd') -Encoding ascii -Value @(
             '@echo off',
-            'echo %*>>"%STUB_PY_LOG%"',
+            'echo %* >>"%STUB_PY_LOG%"',
             'if /I "%~1"=="-m" if /I "%~2"=="PyInstaller" goto pyinstaller',
             'if /I "%~1"=="scripts/fetch-speech-model.py" goto speechmodel',
             'if /I "%~1"=="scripts/runtime-notices.py" goto notices',
