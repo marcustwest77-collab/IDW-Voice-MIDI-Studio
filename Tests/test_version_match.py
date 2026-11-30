@@ -210,6 +210,12 @@ def array_docs(text, marker):
     return arrays
 
 
+def docs_dest(path):
+    """A docs folder name as Windows resolves it: case and a trailing backslash
+    do not make a different folder, so {app}\\Docs\\ is still {app}\\docs."""
+    return path.lower().rstrip('\\')
+
+
 def installer_docs():
     """Doc file names the Windows installer puts in its docs folder."""
     names = set()
@@ -223,8 +229,7 @@ def installer_docs():
         dests = [field.split(':', 1)[1].strip().strip('"')
                  for field in fields[1:] if field.lower().startswith('destdir:')]
         parsed.append((source, dests))
-        # Windows paths ignore case, so {app}\Docs is the same folder as {app}\docs.
-        if [dest.lower() for dest in dests] != [INSTALLER_DOCS_DEST.lower()]:
+        if [docs_dest(dest) for dest in dests] != [docs_dest(INSTALLER_DOCS_DEST)]:
             continue
         parts = source.replace('\\', '/').split('/')
         if len(parts) < 2 or parts[-2] != 'docs':
