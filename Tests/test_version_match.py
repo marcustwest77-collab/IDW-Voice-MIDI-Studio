@@ -184,14 +184,36 @@ def labels_for(name):
 # the other behind: this reads each list and compares the sets.
 INSTALLER = 'installer/windows/IDWVoiceMIDIStudio.iss'
 WINDOWS_SCRIPT = 'scripts/build-windows.ps1'
+WORKFLOW = '.github/workflows/build.yml'
 # The folder both channels install the user docs into, as the .iss writes it.
 INSTALLER_DOCS_DEST = r'{app}\docs'
-PORTABLE_DOC_LIST = re.compile(r'\$docs\s*=\s*@\(([^)]*)\)')
+QUOTED_NAME = re.compile(r"""["']([^"']+)["']""")
+
+
+def array_docs(text, marker):
+    """(line number, quoted names) for each @(...) literal that follows marker.
+
+    build-windows.ps1 and the workflow both name their docs in a PowerShell
+    array, so both are read the same way. The quotes delimit the names, either
+    quote style, so a list that moved or was rewritten shows up as zero arrays
+    or as the names it actually holds instead of as an empty list.
+    """
+    arrays = []
+    start = text.find(marker)
+    while start != -1:
+        end = text.find(')', start)
+        if end == -1:
+            raise AssertionError('%r at line %d is never closed by ")"; read %r'
+                                 % (marker, text.count('\n', 0, start) + 1, text[start:start + 160]))
+        arrays.append((text.count('\n', 0, start) + 1, QUOTED_NAME.findall(text[start:end])))
+        start = text.find(marker, end)
+    return arrays
 
 
 def installer_docs():
     """Doc file names the Windows installer puts in its docs folder."""
     names = set()
+    parsed = []
     for line in (ROOT / INSTALLER).read_text(encoding='utf-8').splitlines():
         # Source: "..\..\docs\USER_MANUAL.md"; DestDir: "{app}\docs"; Flags: ignoreversion
         fields = [field.strip() for field in line.split(';')]
@@ -200,48 +222,37 @@ def installer_docs():
         source = fields[0].split(':', 1)[1].strip().strip('"')
         dests = [field.split(':', 1)[1].strip().strip('"')
                  for field in fields[1:] if field.lower().startswith('destdir:')]
-        if dests != [INSTALLER_DOCS_DEST]:
+        parsed.append((source, dests))
+        # Windows paths ignore case, so {app}\Docs is the same folder as {app}\docs.
+        if [dest.lower() for dest in dests] != [INSTALLER_DOCS_DEST.lower()]:
             continue
         parts = source.replace('\\', '/').split('/')
-        if len(parts) > 1 and parts[-2] == 'docs':
-            names.add(parts[-1])
+        if len(parts) < 2 or parts[-2] != 'docs':
+            continue
+        names.add(parts[-1])
     if not names:
-        raise AssertionError('%s no longer ships any docs to the docs folder' % INSTALLER)
+        raise AssertionError('%s has no [Files] entry landing in %s; the source and destination of '
+                             'every Source line it does have: %r'
+                             % (INSTALLER, INSTALLER_DOCS_DEST, parsed))
     return names
 
 
 def portable_docs():
     """Doc file names build-windows.ps1 copies into the portable Windows zip."""
-    text = (ROOT / WINDOWS_SCRIPT).read_text(encoding='utf-8')
-    match = PORTABLE_DOC_LIST.search(text)
-    if not match:
-        raise AssertionError('%s no longer has a $docs = @(...) list' % WINDOWS_SCRIPT)
-    names = re.findall(r"'([^']+)'", match.group(1))
-    if not names:
-        raise AssertionError('%s has an empty $docs list' % WINDOWS_SCRIPT)
-    return set(names)
-
-
-WORKFLOW = '.github/workflows/build.yml'
-# Both CI checks write the same line, and both must agree with what ships.
-WORKFLOW_DOCS_LIST = '$expectedDocs = @('
-WORKFLOW_DOC_NAME = re.compile(r'[A-Za-z0-9$_.-]+\.md')
+    arrays = array_docs((ROOT / WINDOWS_SCRIPT).read_text(encoding='utf-8'), '$docs = @(')
+    if len(arrays) != 1:
+        raise AssertionError('%s must have exactly one $docs = @(...) list, found %d'
+                             % (WINDOWS_SCRIPT, len(arrays)))
+    return set(arrays[0][1])
 
 
 def workflow_docs():
     """(line number, doc names) for each $expectedDocs list the CI checks compare with."""
-    text = (ROOT / WORKFLOW).read_text(encoding='utf-8')
-    lists = []
-    start = text.find(WORKFLOW_DOCS_LIST)
-    while start != -1:
-        end = text.index(')', start)
-        names = {name.replace('$projectVersion', SHORT)
-                 for name in WORKFLOW_DOC_NAME.findall(text[start:end])}
-        lists.append((text.count('\n', 0, start) + 1, names))
-        start = text.find(WORKFLOW_DOCS_LIST, end)
-    if not lists:
-        raise AssertionError('%s no longer has an $expectedDocs list' % WORKFLOW)
-    return lists
+    arrays = array_docs((ROOT / WORKFLOW).read_text(encoding='utf-8'), '$expectedDocs = @(')
+    if not arrays:
+        raise AssertionError('%s has no $expectedDocs = @(...) list' % WORKFLOW)
+    return [(line, {name.replace('$projectVersion', SHORT) for name in names})
+            for line, names in arrays]
 
 
 class VersionTests(unittest.TestCase):
