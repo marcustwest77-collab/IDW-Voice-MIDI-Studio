@@ -222,6 +222,28 @@ def portable_docs():
     return set(names)
 
 
+WORKFLOW = '.github/workflows/build.yml'
+# Both CI checks write the same line, and both must agree with what ships.
+WORKFLOW_DOCS_LIST = '$expectedDocs = @('
+WORKFLOW_DOC_NAME = re.compile(r'[A-Za-z0-9$_.-]+\.md')
+
+
+def workflow_docs():
+    """(line number, doc names) for each $expectedDocs list the CI checks compare with."""
+    text = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+    lists = []
+    start = text.find(WORKFLOW_DOCS_LIST)
+    while start != -1:
+        end = text.index(')', start)
+        names = {name.replace('$projectVersion', SHORT)
+                 for name in WORKFLOW_DOC_NAME.findall(text[start:end])}
+        lists.append((text.count('\n', 0, start) + 1, names))
+        start = text.find(WORKFLOW_DOCS_LIST, end)
+    if not lists:
+        raise AssertionError('%s no longer has an $expectedDocs list' % WORKFLOW)
+    return lists
+
+
 class VersionTests(unittest.TestCase):
     def test_audio_lab_matches_the_plugin_version(self):
         self.assertEqual(audio_lab.VERSION, SHORT,
@@ -273,14 +295,21 @@ class VersionTests(unittest.TestCase):
                          'Version labels in shipped files that SHIPPED_LABELS does not list:\n'
                          + '\n'.join(problems))
 
-    def test_windows_docs_match_between_installer_and_portable_zip(self):
-        # A user doc added to one channel only is how internal review notes (or a
-        # missing manual) reach one download and not the other.
-        self.assertEqual(portable_docs(), installer_docs(),
-                         '%s copies %s into the portable zip but %s installs %s; '
-                         'both must ship the same docs'
-                         % (WINDOWS_SCRIPT, sorted(portable_docs()), INSTALLER,
-                            sorted(installer_docs())))
+    def test_user_docs_match_across_installer_portable_zip_and_ci(self):
+        # Three places name the docs a user receives: the Windows installer, the
+        # portable zip script, and the workflow checks that verify both downloads
+        # from the inside. One of them falling behind is how internal review notes
+        # reach a download, or the manual goes missing from another.
+        channels = [('the installer (%s)' % INSTALLER, installer_docs()),
+                    ('the portable zip (%s)' % WINDOWS_SCRIPT, portable_docs())]
+        channels += [('the CI check at %s:%d' % (WORKFLOW, line), docs)
+                     for line, docs in workflow_docs()]
+        reference_name, reference = channels[0]
+        for name, docs in channels[1:]:
+            self.assertEqual(
+                docs, reference,
+                '%s ships %s but %s ships %s; every channel must ship the same docs'
+                % (name, sorted(docs), reference_name, sorted(reference)))
 
     def test_excluded_paths_still_exist(self):
         # A renamed or deleted doc leaves a stale entry that exempts nothing, and
