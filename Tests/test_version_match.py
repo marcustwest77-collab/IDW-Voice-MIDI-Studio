@@ -179,11 +179,13 @@ def labels_for(name):
     return labels
 
 
-# The Windows installer and the portable Windows package must ship the same docs.
-# They are written in different languages, so a change to one can silently leave
-# the other behind: this reads each list and compares the sets.
+# The Windows installer, the portable Windows package, the macOS package and the
+# CI checks that verify them must ship the same docs. They are written in
+# different languages, so a change to one can silently leave the others behind:
+# this reads each list and compares the sets.
 INSTALLER = 'installer/windows/IDWVoiceMIDIStudio.iss'
 WINDOWS_SCRIPT = 'scripts/build-windows.ps1'
+MACOS_SCRIPT = 'installer/macos/package.sh'
 WORKFLOW = '.github/workflows/build.yml'
 # The folder both channels install the user docs into, as the .iss writes it.
 INSTALLER_DOCS_DEST = r'{app}\docs'
@@ -193,8 +195,8 @@ QUOTED_NAME = re.compile(r"""["']([^"']+)["']""")
 def array_docs(text, marker):
     """(line number, quoted names) for each @(...) literal that follows marker.
 
-    build-windows.ps1 and the workflow both name their docs in a PowerShell
-    array, so both are read the same way. The quotes delimit the names, either
+    The Windows and CI lists are PowerShell arrays and the macOS list is a bash
+    one, so all are read the same way. The quotes delimit the names, either
     quote style, so a list that moved or was rewritten shows up as zero arrays
     or as the names it actually holds instead of as an empty list.
     """
@@ -251,12 +253,30 @@ def portable_docs():
     return set(arrays[0][1])
 
 
+def macos_docs():
+    """Doc file names installer/macos/package.sh installs and puts in the DMG."""
+    arrays = array_docs((ROOT / MACOS_SCRIPT).read_text(encoding='utf-8'), 'DOCS=(')
+    if len(arrays) != 1:
+        raise AssertionError('%s must have exactly one DOCS=(...) list, found %d'
+                             % (MACOS_SCRIPT, len(arrays)))
+    if not arrays[0][1]:
+        raise AssertionError('%s has an empty DOCS=(...) list' % MACOS_SCRIPT)
+    return {name.replace('${SHORT_VERSION}', SHORT).replace('$SHORT_VERSION', SHORT)
+            for name in arrays[0][1]}
+
+
 def workflow_docs():
-    """(line number, doc names) for each $expectedDocs list the CI checks compare with."""
-    arrays = array_docs((ROOT / WORKFLOW).read_text(encoding='utf-8'), '$expectedDocs = @(')
+    """(line number, doc names) for each expected-docs list the CI checks compare with.
+
+    The Windows checks are PowerShell and the macOS check is bash, so both
+    spellings are read, each with the version variable the workflow expands.
+    """
+    text = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+    arrays = array_docs(text, '$expectedDocs = @(') + array_docs(text, 'EXPECTED_DOCS=(')
     if not arrays:
-        raise AssertionError('%s has no $expectedDocs = @(...) list' % WORKFLOW)
-    return [(line, {name.replace('$projectVersion', SHORT) for name in names})
+        raise AssertionError('%s has no $expectedDocs = @(...) or EXPECTED_DOCS=(...) list' % WORKFLOW)
+    return [(line, {name.replace('$projectVersion', SHORT).replace('$EXPECTED_SHORT', SHORT)
+                    for name in names})
             for line, names in arrays]
 
 
@@ -311,13 +331,15 @@ class VersionTests(unittest.TestCase):
                          'Version labels in shipped files that SHIPPED_LABELS does not list:\n'
                          + '\n'.join(problems))
 
-    def test_user_docs_match_across_installer_portable_zip_and_ci(self):
-        # Three places name the docs a user receives: the Windows installer, the
-        # portable zip script, and the workflow checks that verify both downloads
-        # from the inside. One of them falling behind is how internal review notes
-        # reach a download, or the manual goes missing from another.
+    def test_user_docs_match_across_installer_portable_macos_and_ci(self):
+        # Four places name the docs a user receives: the Windows installer, the
+        # portable zip script, the macOS package script, and the workflow checks
+        # that verify the downloads from the inside. One of them falling behind is
+        # how internal review notes reach a download, or a doc goes missing from
+        # one platform while the others still ship it.
         channels = [('the installer (%s)' % INSTALLER, installer_docs()),
-                    ('the portable zip (%s)' % WINDOWS_SCRIPT, portable_docs())]
+                    ('the portable zip (%s)' % WINDOWS_SCRIPT, portable_docs()),
+                    ('the macOS package (%s)' % MACOS_SCRIPT, macos_docs())]
         channels += [('the CI check at %s:%d' % (WORKFLOW, line), docs)
                      for line, docs in workflow_docs()]
         reference_name, reference = channels[0]

@@ -565,7 +565,7 @@ jobs:
           cp -R "build/IDWVoiceMIDIStudio_artefacts/Release/VST3/IDW Voice MIDI Studio.vst3" release/macOS/VST3/
           cp -R "build/IDWVoiceMIDIStudio_artefacts/Release/AU/IDW Voice MIDI Studio.component" release/macOS/AU/
           cp -R "build/IDWVoiceMIDIStudio_artefacts/Release/Standalone/IDW Voice MIDI Studio.app" release/macOS/Standalone/
-          cp docs/USER_MANUAL.md release/Documentation/USER_MANUAL.md
+          cp docs/USER_MANUAL.md docs/FL_STUDIO_SETUP.md docs/V*-AUDIO-LAB.md release/Documentation/
 
       - name: Build macOS installer package and DMG
         if: runner.os == 'macOS'
@@ -631,7 +631,8 @@ jobs:
           STANDALONE="Applications/IDW Voice MIDI Studio.app/Contents/MacOS/IDW Voice MIDI Studio"
           VST3="Library/Audio/Plug-Ins/VST3/IDW Voice MIDI Studio.vst3/Contents/MacOS/IDW Voice MIDI Studio"
           AU="Library/Audio/Plug-Ins/Components/IDW Voice MIDI Studio.component/Contents/MacOS/IDW Voice MIDI Studio"
-          MANUAL="Library/Application Support/IDW Voice MIDI Studio/USER_MANUAL.md"
+          DOCS_DIR="Library/Application Support/IDW Voice MIDI Studio"
+          MANUAL="$DOCS_DIR/USER_MANUAL.md"
           payload_file "$STANDALONE"
           payload_file "$VST3"
           payload_file "$AU"
@@ -647,7 +648,17 @@ jobs:
           payload_matches_build "$AU" "AU/IDW Voice MIDI Studio.component/Contents/MacOS/IDW Voice MIDI Studio"
           cmp -s "$ROOT/$MANUAL" docs/USER_MANUAL.md || fail "the packaged manual differs from docs/USER_MANUAL.md"
 
-          # The DMG has to carry that same installer and manual, mount under the name
+          # docs/ in the repository also holds review notes and history, so the package
+          # ships a named set: exactly the three docs a user reads, and nothing internal.
+          EXPECTED_DOCS=('USER_MANUAL.md' 'FL_STUDIO_SETUP.md' "V$EXPECTED_SHORT-AUDIO-LAB.md")
+          INSTALLED_DOCS=$(cd "$ROOT/$DOCS_DIR" && find . -mindepth 1 -maxdepth 1 -type f | sed 's|^\./||' | sort | tr '\n' ' ')
+          [ "$INSTALLED_DOCS" = "$(printf '%s\n' "${EXPECTED_DOCS[@]}" | sort | tr '\n' ' ')" ] || fail "the package ships docs ($INSTALLED_DOCS) instead of only ${EXPECTED_DOCS[*]}"
+          for doc in "${EXPECTED_DOCS[@]}"; do
+            payload_file "$DOCS_DIR/$doc"
+            cmp -s "$ROOT/$DOCS_DIR/$doc" "docs/$doc" || fail "the packaged $doc differs from docs/$doc"
+          done
+
+          # The DMG has to carry that same installer and docs, mount under the name
           # users see, and still describe where the contents go.
           IMAGE_FORMAT=$(hdiutil imageinfo "$DMG" | sed -n 's/^Format: //p' | head -n 1)
           [ "$IMAGE_FORMAT" = "UDZO" ] || fail "the DMG is '$IMAGE_FORMAT', not a compressed UDZO image"
@@ -655,9 +666,12 @@ jobs:
           VOLUME_NAME=$(diskutil info "$MOUNT" | sed -n 's/^ *Volume Name: *//p' | head -n 1)
           [ "$VOLUME_NAME" = "IDW Voice MIDI Studio" ] || fail "the DMG mounts as '$VOLUME_NAME' instead of IDW Voice MIDI Studio"
           ENTRIES=$(cd "$MOUNT" && find . -mindepth 1 -maxdepth 1 ! -name '.*' | sed 's|^\./||' | sort | tr '\n' ' ')
-          [ "$ENTRIES" = "$(basename "$PKG") README.txt USER_MANUAL.md " ] || fail "the DMG holds '$ENTRIES' instead of the installer, README.txt and the manual"
+          EXPECTED_ENTRIES=$(printf '%s\n' "$(basename "$PKG")" README.txt "${EXPECTED_DOCS[@]}" | sort | tr '\n' ' ')
+          [ "$ENTRIES" = "$EXPECTED_ENTRIES" ] || fail "the DMG holds '$ENTRIES' instead of the installer, README.txt and the docs ${EXPECTED_DOCS[*]}"
           cmp -s "$MOUNT/$(basename "$PKG")" "$PKG" || fail "the installer inside the DMG differs from the one just built"
-          cmp -s "$MOUNT/USER_MANUAL.md" docs/USER_MANUAL.md || fail "the manual inside the DMG differs from docs/USER_MANUAL.md"
+          for doc in "${EXPECTED_DOCS[@]}"; do
+            cmp -s "$MOUNT/$doc" "docs/$doc" || fail "the $doc inside the DMG differs from docs/$doc"
+          done
           grep -qF "V$EXPECTED_SHORT" "$MOUNT/README.txt" || fail "the DMG's README.txt does not name V$EXPECTED_SHORT"
           for destination in '/Applications' '/Library/Audio/Plug-Ins/VST3' '/Library/Audio/Plug-Ins/Components'; do
             grep -qF "$destination" "$MOUNT/README.txt" || fail "the DMG's README.txt does not say what goes in $destination"
@@ -666,7 +680,7 @@ jobs:
           trap - EXIT
 
           PKG_FILES=$(find "$ROOT" -type f | wc -l | tr -d ' ')
-          echo "Unpacked $(basename "$PKG") and found the standalone app, the VST3 and AU bundles and the manual, all byte-identical to the build, among its $PKG_FILES files; the $IMAGE_FORMAT DMG mounts as \"$VOLUME_NAME\" with the same installer, the manual and a README naming V$EXPECTED_SHORT"
+          echo "Unpacked $(basename "$PKG") and found the standalone app, the VST3 and AU bundles and exactly ${#EXPECTED_DOCS[@]} docs (${EXPECTED_DOCS[*]}), all byte-identical to the build, among its $PKG_FILES files; the $IMAGE_FORMAT DMG mounts as \"$VOLUME_NAME\" with the same installer, the same docs and a README naming V$EXPECTED_SHORT"
 
       - name: Upload install-ready release package
         uses: actions/upload-artifact@v4
