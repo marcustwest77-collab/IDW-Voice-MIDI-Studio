@@ -193,21 +193,32 @@ QUOTED_NAME = re.compile(r"""["']([^"']+)["']""")
 
 
 def array_docs(text, marker):
-    """(line number, quoted names) for each @(...) literal that follows marker.
+    """(line number, quoted names) for each array literal that follows marker.
 
     The Windows and CI lists are PowerShell arrays and the macOS list is a bash
     one, so all are read the same way. The quotes delimit the names, either
     quote style, so a list that moved or was rewritten shows up as zero arrays
-    or as the names it actually holds instead of as an empty list.
+    or as the names it actually holds instead of as an empty list. An entry left
+    unquoted is not read by this parser, so it is rejected loudly rather than
+    disappearing from the comparison: a doc named only without quotes would
+    otherwise ship with nothing checking it.
     """
     arrays = []
     start = text.find(marker)
     while start != -1:
         end = text.find(')', start)
+        line = text.count('\n', 0, start) + 1
         if end == -1:
             raise AssertionError('%r at line %d is never closed by ")"; read %r'
-                                 % (marker, text.count('\n', 0, start) + 1, text[start:start + 160]))
-        arrays.append((text.count('\n', 0, start) + 1, QUOTED_NAME.findall(text[start:end])))
+                                 % (marker, line, text[start:start + 160]))
+        body = text[start + len(marker):end]
+        unquoted = re.sub(r'[\s,;]', '', QUOTED_NAME.sub('', body))
+        if unquoted:
+            raise AssertionError('%r at line %d has an entry this check cannot read because it is '
+                                 'not quoted: %r; quote every name in the list so none of them '
+                                 'is invisible to the doc-set comparison'
+                                 % (marker, line, unquoted))
+        arrays.append((line, QUOTED_NAME.findall(body)))
         start = text.find(marker, end)
     return arrays
 

@@ -9,6 +9,11 @@ on:
 
 jobs:
   build:
+    # The wait step below reads this run's artifacts, which needs the actions
+    # scope; everything else stays read-only.
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -332,6 +337,27 @@ jobs:
           path: IDW-V*-Windows-*.zip
           if-no-files-found: error
           retention-days: 14
+
+      - name: Wait for the uploaded Windows portable package to be downloadable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # upload-artifact can report success before the artifact API serves the
+          # package: in run 46532846327 this job uploaded IDW-Windows-portable and
+          # the download below failed 0.3 s later with "Artifact not found", which
+          # turned an otherwise green run red. Poll the API the download uses until
+          # the artifact is listed, instead of assuming the upload is visible.
+          $uri = "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/artifacts?per_page=100"
+          for ($attempt = 1; $attempt -le 12; $attempt++) {
+            $listed = gh api $uri --jq '[.artifacts[] | select(.name == "IDW-Windows-portable" and (.expired | not))] | length' 2>$null
+            if ($listed -eq '1') { Write-Host "IDW-Windows-portable is downloadable (attempt $attempt)"; exit 0 }
+            Write-Host "IDW-Windows-portable is not listed yet (attempt $attempt of 12); waiting 5 s"
+            Start-Sleep -Seconds 5
+          }
+          Write-Host '::error::IDW-Windows-portable never became downloadable after 12 attempts'
+          exit 1
 
       - name: Download the uploaded Windows portable package
         if: runner.os == 'Windows'
