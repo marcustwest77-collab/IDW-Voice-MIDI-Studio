@@ -512,17 +512,33 @@ jobs:
             -Installed (Join-Path $target 'Documentation\USER_MANUAL.md') `
             -Built ((Resolve-Path 'docs/USER_MANUAL.md').Path)
 
-          $installedFiles = @(Get-ChildItem -Path $target -Recurse -File)
-          foreach ($relative in @('START-HERE.html', 'docs\USER_MANUAL.md')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $target $relative))) { Write-Host "::error::the installer does not place $relative in its install folder"; exit 1 }
+          # docs\ in the repository also holds review notes and history, so the installer
+          # ships a named set: exactly the three docs a user reads, and nothing internal.
+          $projectVersion = (Select-String -Path 'CMakeLists.txt' -Pattern 'project\([^)]*VERSION\s+([0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
+          if (-not $projectVersion) { Write-Host "::error::could not read the project version from CMakeLists.txt"; exit 1 }
+          $expectedDocs = @('USER_MANUAL.md', 'FL_STUDIO_SETUP.md', "V$projectVersion-AUDIO-LAB.md") | Sort-Object
+          $docsPath = Join-Path $target 'docs'
+          $installedDocs = @()
+          if (Test-Path -LiteralPath $docsPath) { $installedDocs = @(Get-ChildItem -LiteralPath $docsPath -File | Select-Object -ExpandProperty Name | Sort-Object) }
+          if (Compare-Object -ReferenceObject $expectedDocs -DifferenceObject $installedDocs) {
+            Write-Host "::error::the installer ships docs ($($installedDocs -join ', ')) instead of only $($expectedDocs -join ', ')"
+            exit 1
           }
+          foreach ($doc in $expectedDocs) {
+            $null = Test-InstalledCopy -Label "docs\$doc" `
+              -Installed (Join-Path $docsPath $doc) `
+              -Built ((Resolve-Path "docs/$doc").Path)
+          }
+
+          $installedFiles = @(Get-ChildItem -Path $target -Recurse -File)
+          if (-not (Test-Path -LiteralPath (Join-Path $target 'START-HERE.html'))) { Write-Host "::error::the installer does not place START-HERE.html in its install folder"; exit 1 }
 
           $uninstaller = Join-Path $target 'unins000.exe'
           if (Test-Path -LiteralPath $uninstaller) {
             Start-Process -FilePath $uninstaller -Wait -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') | Out-Null
           }
 
-          Write-Host "Installed $($setup.Name) ($([math]::Round($setup.Length / 1MB, 1)) MB) and found the standalone ($([math]::Round($standaloneBytes / 1MB, 1)) MB) and the VST3 bundle ($([math]::Round($vst3Bytes / 1MB, 1)) MB) byte-identical to the build, with the manual, START-HERE.html and the docs, among its $($installedFiles.Count) installed files"
+          Write-Host "Installed $($setup.Name) ($([math]::Round($setup.Length / 1MB, 1)) MB) and found the standalone ($([math]::Round($standaloneBytes / 1MB, 1)) MB) and the VST3 bundle ($([math]::Round($vst3Bytes / 1MB, 1)) MB) byte-identical to the build, with the manual, START-HERE.html and exactly $($expectedDocs.Count) docs ($($expectedDocs -join ', ')) and no internal review notes, among its $($installedFiles.Count) installed files"
 
       - name: Stage macOS release package
         if: runner.os == 'macOS'

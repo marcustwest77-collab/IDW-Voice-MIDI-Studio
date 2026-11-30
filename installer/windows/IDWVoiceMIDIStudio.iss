@@ -34,7 +34,11 @@ Source: "{#BuildRoot}\VST3\IDW Voice MIDI Studio.vst3\*"; DestDir: "{commoncf64}
 Source: "..\..\docs\USER_MANUAL.md"; DestDir: "{app}\Documentation"; Flags: ignoreversion
 
 Source: "..\..\START-HERE.html"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Only the docs a user reads are shipped; the rest of docs\ is review and
+; history for the repository, not for the installed package.
+Source: "..\..\docs\USER_MANUAL.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\FL_STUDIO_SETUP.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\V9.2-AUDIO-LAB.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\IDW Voice MIDI Studio"; Filename: "{app}\{#AppExeName}"
