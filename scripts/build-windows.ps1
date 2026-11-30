@@ -38,7 +38,14 @@ Copy-Item $exe "$release\Windows\Standalone"
 Copy-Item $vst "$release\Windows\VST3" -Recurse
 Copy-Item 'Companion' "$release\Companion" -Recurse
 Copy-Item 'Integrations' "$release\Integrations" -Recurse
-Copy-Item 'docs' "$release\docs" -Recurse
+# docs/ also holds review notes and history, so ship the named set a user reads,
+# the same three docs the Windows installer names, instead of copying the folder.
+$docs = @('USER_MANUAL.md', 'FL_STUDIO_SETUP.md', 'V9.2-AUDIO-LAB.md')
+New-Item -ItemType Directory -Path "$release\docs" | Out-Null
+foreach ($doc in $docs) {
+    if (-not (Test-Path -LiteralPath "docs\$doc")) { throw "Missing docs\$doc; the portable package must ship the docs a user reads." }
+    Copy-Item "docs\$doc" "$release\docs\$doc"
+}
 Copy-Item 'START-HERE.html' $release
 Copy-Item 'START-HERE.txt' $release
 New-Item -ItemType Directory -Path "$release\Previews" | Out-Null

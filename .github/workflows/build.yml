@@ -385,10 +385,28 @@ jobs:
             $length = (Get-Item (Join-Path $root $relative)).Length
             if ($length -lt 1KB) { Write-Host "::error::$relative is only $length bytes inside $($zip.Name), so the archive does not hold the real file"; exit 1 }
           }
+          # docs\ in the repository also holds review notes and history, so the
+          # portable package ships a named set: exactly the three docs a user reads,
+          # each byte-identical to the repository, and nothing internal.
+          $projectVersion = (Select-String -Path 'CMakeLists.txt' -Pattern 'project\([^)]*VERSION\s+([0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
+          if (-not $projectVersion) { Write-Host "::error::could not read the project version from CMakeLists.txt"; exit 1 }
+          $expectedDocs = @('USER_MANUAL.md', 'FL_STUDIO_SETUP.md', "V$projectVersion-AUDIO-LAB.md") | Sort-Object
+          $docsPath = Join-Path $root 'docs'
+          $packagedDocs = @()
+          if (Test-Path -LiteralPath $docsPath) { $packagedDocs = @(Get-ChildItem -LiteralPath $docsPath -File | Select-Object -ExpandProperty Name | Sort-Object) }
+          if (Compare-Object -ReferenceObject $expectedDocs -DifferenceObject $packagedDocs) {
+            Write-Host "::error::$($zip.Name) ships docs ($($packagedDocs -join ', ')) instead of only $($expectedDocs -join ', ')"
+            exit 1
+          }
+          foreach ($doc in $expectedDocs) {
+            $packagedHash = (Get-FileHash -LiteralPath (Join-Path $docsPath $doc) -Algorithm SHA256).Hash
+            $repositoryHash = (Get-FileHash -LiteralPath (Resolve-Path "docs/$doc").Path -Algorithm SHA256).Hash
+            if ($packagedHash -ne $repositoryHash) { Write-Host "::error::$doc differs between $($zip.Name) and the repository: $packagedHash vs $repositoryHash"; exit 1 }
+          }
           $launcher = Get-Content (Join-Path $root 'Run-IDW.cmd') -Raw
           if ($launcher -notmatch [regex]::Escape('%~dp0Windows\Standalone\IDW Voice MIDI Studio.exe')) { Write-Host "::error::the Run-IDW.cmd inside $($zip.Name) does not launch the packaged standalone"; exit 1 }
           $files = @(Get-ChildItem -Path $root -Recurse -File)
-          Write-Host "Unpacked the uploaded $($zip.Name) ($([math]::Round($zip.Length / 1MB, 1)) MB) and found the standalone, the VST3 bundle, Companion, docs and $($renders.Count) renders inside its $($files.Count) files"
+          Write-Host "Unpacked the uploaded $($zip.Name) ($([math]::Round($zip.Length / 1MB, 1)) MB) and found the standalone, the VST3 bundle, Companion and exactly $($expectedDocs.Count) docs ($($expectedDocs -join ', ')) and no internal review notes, with $($renders.Count) renders inside its $($files.Count) files"
 
       - name: Upload editor renders
         if: always()
