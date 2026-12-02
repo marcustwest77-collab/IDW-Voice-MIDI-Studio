@@ -769,7 +769,15 @@ jobs:
       - name: Build and test with scripts/build-linux.sh
         # Unmodified call, the way the README and a Linux user run it, inside a
         # virtual display so the editor render in the suite has an X11 server.
-        run: xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24' bash scripts/build-linux.sh
+        run: |
+          set -o pipefail
+          xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24' bash scripts/build-linux.sh 2>&1 | tee build-linux.log
+
+      - name: Surface a build failure in the checks summary
+        if: failure()
+        run: |
+          message=$(tail -n 60 build-linux.log 2>/dev/null | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error::$message"
 
       - name: Check the script built and ran the whole C++ suite
         # Exit 0 alone would also hold for a run that built nothing and tested
