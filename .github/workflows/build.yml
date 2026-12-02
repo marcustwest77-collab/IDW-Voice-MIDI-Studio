@@ -771,17 +771,7 @@ jobs:
       - name: Build and test with scripts/build-linux.sh
         # Unmodified call, the way the README and a Linux user run it, inside a
         # virtual display so the editor render in the suite has an X11 server.
-        run: |
-          set -o pipefail
-          xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24' bash scripts/build-linux.sh 2>&1 | tee build-linux.log
-
-      - name: Surface a build failure in the checks summary
-        if: failure()
-        run: |
-          errors=$(grep -E 'error:|undefined reference|Error [0-9]' build-linux.log | tail -n 8 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
-          echo "::error::$errors"
-          status=$(tail -n 12 build-linux.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
-          echo "::error::$status"
+        run: xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24' bash scripts/build-linux.sh
 
       - name: Check the script built and ran the whole C++ suite
         # Exit 0 alone would also hold for a run that built nothing and tested
