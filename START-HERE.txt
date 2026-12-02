@@ -1,9 +1,14 @@
 IDW VOICE MIDI STUDIO V9.2 — WINDOWS x64
 
 Extract the entire ZIP. Double-click Run-IDW.cmd for voice-to-MIDI.
-Double-click Run-Audio-Lab.cmd for lyrics, offline dictation, MIDI editing
-and WAV transcription. No separate Python installation is needed in the
-compiled package. Keep the entire Audio-Lab folder intact.
+Audio Lab is the separate Python companion in the portable ZIP: double-click
+Run-Audio-Lab.cmd there for lyrics, MIDI editing and WAV transcription. It needs
+Python 3.10 with Tkinter installed; the ZIP ships its source, not a Python
+runtime or offline models. Run Setup-Transcription.cmd once with internet access
+for offline WAV transcription. Offline dictation additionally needs
+Companion/requirements-speech.txt and the Vosk speech model, which only a source
+checkout adds with scripts/fetch-speech-model.py. Keep the Companion folder
+intact.
 
 Included: named checkpoints and Import TXT.
 Also included: optional spoken punctuation/section commands, phrase layout,

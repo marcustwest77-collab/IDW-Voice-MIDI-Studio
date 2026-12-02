@@ -9,5 +9,10 @@ else
   echo "No local ThirdParty/JUCE checkout found; CMake will fetch JUCE 9.0.2 automatically (requires internet access)."
   CMAKE_JUCE_ARG=""
 fi
-cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release $CMAKE_JUCE_ARG
-cmake --build build-linux --config Release --target IDWVoiceMIDIStudio_VST3 IDWVoiceMIDIStudio_Standalone -j2
+# include(CTest) already defaults BUILD_TESTING to ON, but it is passed here so a
+# reused build-linux cache cannot leave the suite this script exists to run unbuilt.
+cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON $CMAKE_JUCE_ARG
+# No --target: the default target builds the five test programs along with the
+# plugin, so ctest always has the executables it registers.
+cmake --build build-linux --config Release --parallel 2
+ctest --test-dir build-linux -C Release --output-on-failure
