@@ -736,3 +736,58 @@ jobs:
           name: IDW-Voice-MIDI-Studio-Install-${{ matrix.os }}
           path: release/**
           if-no-files-found: error
+
+  # scripts/build-linux.sh is the only build path either README or a Linux user
+  # takes, and this job is the only thing that runs it. It configures with
+  # BUILD_TESTING, builds every target and runs ctest on a real Linux toolchain
+  # against the real JUCE, so the script cannot drift into a shape nobody has
+  # executed. Linux plugin formats are still not part of the release matrix; the
+  # suite is what is being proven here.
+  linux:
+    runs-on: ubuntu-latest
+    # JUCE is fetched and compiled from scratch with no cache to hide behind.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout IDW Voice MIDI Studio
+        uses: actions/checkout@v4
+
+      - name: Install the JUCE Linux build dependencies
+        # JUCE pkg-configs these on Linux: ALSA for audio, X11 plus freetype and
+        # fontconfig for the GUI. xvfb is here because the regression suite opens
+        # and renders the editor, which needs a display even when nothing is shown.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libasound2-dev libfreetype6-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev \
+            libglu1-mesa-dev mesa-common-dev xvfb
+
+      - name: Install CMake
+        uses: lukka/get-cmake@latest
+
+      - name: Build and test with scripts/build-linux.sh
+        # Unmodified call, the way the README and a Linux user run it, inside a
+        # virtual display so the editor render in the suite has an X11 server.
+        run: xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24' bash scripts/build-linux.sh
+
+      - name: Check the script built and ran the whole C++ suite
+        # Exit 0 alone would also hold for a run that built nothing and tested
+        # nothing, so read what ctest left behind and what the suite wrote.
+        run: |
+          set -euo pipefail
+          log=build-linux/Testing/Temporary/LastTest.log
+          failed=build-linux/Testing/Temporary/LastTestsFailed.log
+          test -f "$log" || { echo "::error::scripts/build-linux.sh left no $log, so ctest never ran"; exit 1; }
+          if [ -f "$failed" ]; then
+            echo "::error::ctest recorded failures in $failed: $(tr '\n' ' ' < "$failed")"
+            exit 1
+          fi
+          for name in IDWProcessorRegression IDWSetupDiagnostics IDWHarmony IDWStudioSynth IDWRetrospective; do
+            grep -q "Test: $name\$" "$log" || { echo "::error::ctest never started $name, so the script did not build it"; exit 1; }
+          done
+          passed=$(grep -c 'Test Passed\.' "$log" || true)
+          test "$passed" -eq 5 || { echo "::error::ctest logged $passed passes instead of 5"; exit 1; }
+          renders=$(ls build-linux/IDW-V*.png 2>/dev/null | wc -l)
+          test "$renders" -eq 5 || { echo "::error::the suite wrote $renders editor renders instead of 5"; exit 1; }
+          echo "scripts/build-linux.sh built the plugin and all five test programs and ctest passed all five under xvfb, leaving $renders editor renders beside them"
