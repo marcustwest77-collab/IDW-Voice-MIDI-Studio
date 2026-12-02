@@ -776,8 +776,10 @@ jobs:
       - name: Surface a build failure in the checks summary
         if: failure()
         run: |
-          message=$(tail -n 60 build-linux.log 2>/dev/null | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
-          echo "::error::$message"
+          errors=$(grep -E 'error:|undefined reference|Error [0-9]' build-linux.log | tail -n 8 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error::$errors"
+          status=$(tail -n 12 build-linux.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error::$status"
 
       - name: Check the script built and ran the whole C++ suite
         # Exit 0 alone would also hold for a run that built nothing and tested
