@@ -17,7 +17,7 @@ def model_path():
 def load_model():
     from vosk import Model,SetLogLevel
     path=model_path()
-    if not (path/'am/final.mdl').is_file():raise RuntimeError('Speech model missing. Extract the entire Windows package; source users run scripts/fetch-speech-model.py.')
+    if not (path/'am/final.mdl').is_file():raise RuntimeError(f'Speech model missing: no package ships the Vosk model. Put {MODEL_NAME} in a speech-model folder next to the program, or run scripts/fetch-speech-model.py in a source checkout.')
     SetLogLevel(-1)
     return Model(str(path))
 
