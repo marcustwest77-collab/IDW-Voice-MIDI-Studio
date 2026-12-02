@@ -753,13 +753,15 @@ jobs:
 
       - name: Install the JUCE Linux build dependencies
         # JUCE pkg-configs these on Linux: ALSA for audio, X11 plus freetype and
-        # fontconfig for the GUI. xvfb is here because the regression suite opens
-        # and renders the editor, which needs a display even when nothing is shown.
+        # fontconfig for the GUI. libxi-dev is not optional in practice: without
+        # X11/extensions/XInput2.h the GUI module stops at a fatal error. xvfb is
+        # here because the regression suite opens and renders the editor, which
+        # needs a display even when nothing is shown.
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             libasound2-dev libfreetype6-dev libfontconfig1-dev \
-            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxi-dev \
             libxinerama-dev libxrandr-dev libxrender-dev \
             libglu1-mesa-dev mesa-common-dev xvfb
 
