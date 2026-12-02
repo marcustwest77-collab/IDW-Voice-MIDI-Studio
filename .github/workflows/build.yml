@@ -228,6 +228,28 @@ jobs:
           }
           Write-Host 'package-audio-lab.ps1 packaged, ran and checked its stub EXE'
 
+      - name: Build the real Audio Lab bundle and run its packaged self-test
+        if: runner.os == 'Windows'
+        # PyInstaller has to compile vosk, basic_pitch, librosa and onnxruntime into
+        # the bundle before the EXE can start, which is minutes rather than seconds.
+        timeout-minutes: 45
+        shell: pwsh
+        run: |
+          # The stub step above only proves the script passes the right arguments
+          # and paths to an EXE stand-in. This one builds the real bundle and runs
+          # the real packaged EXE, so Basic Pitch inference, the bundled Vosk model,
+          # the Tk windows and the previews are exercised instead of assumed. The
+          # stub's leftovers are removed first, so none of them can satisfy a check.
+          foreach ($item in @('audio-lab-packaged-test.txt', 'IDW-V*-Take-Editor.png', 'IDW-V*-Lyrics.png', 'speech-test.wav', 'audio-lab-dist', 'audio-lab-build', 'speech-model', 'speech-model.zip')) {
+            Get-ChildItem -Path . -Filter $item -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+          }
+          python -m pip install --disable-pip-version-check -r Companion/requirements-transcription.txt
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::the transcription dependencies the real bundle needs could not be installed'; exit 1 }
+          & ./scripts/package-audio-lab.ps1
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::the real Audio Lab packaging run failed'; exit 1 }
+          python scripts/check-audio-lab-bundle.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Compile the Windows installer against a stub build folder
         if: runner.os == 'Windows'
         shell: pwsh
