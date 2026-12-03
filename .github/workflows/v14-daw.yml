@@ -26,12 +26,13 @@ jobs:
     # A wedged run should fail rather than hold a runner and the queue. Job
     # time excludes queueing, so the macOS capacity delays do not count here.
     # On the current Ninja + sccache leg a cold cache costs a 42m41s build and a
-    # ~46m job with 834 misses and no hits (#1031), while a warm run is about
-    # 5m. 100 covers the cold run a push to the long-lived branch pays to
-    # repopulate the cache (a dispatch reads now, see SCCACHE_GHA_RW_MODE
-    # below), with room to spare, and keeps the wedged-job guard realistic.
-    # The 65m44s-77m55s figures were the MSBuild leg and no longer
-    # describe this job.
+    # ~46m job with 834 misses and no hits (#1031) and 71m38s of build in a
+    # 76m28s job on 2026-12-03 (run 47124426352, pull request 278), while a
+    # warm run is about 5m. 100 covers the cold run a push to the long-lived
+    # branch pays to repopulate the cache (a dispatch reads now, see
+    # SCCACHE_GHA_RW_MODE below), with 23m32s to spare on the slower of the
+    # two, and keeps the wedged-job guard realistic. The 65m44s-77m55s figures
+    # were the MSBuild leg and no longer describe this job.
     timeout-minutes: 100
     env:
       # Reading stays on for every trigger: a pull-request run has to restore
