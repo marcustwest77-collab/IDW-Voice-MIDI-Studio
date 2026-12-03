@@ -739,13 +739,14 @@ jobs:
 
   # scripts/build-linux.sh is the only build path either README or a Linux user
   # takes, and this job is the only thing that runs it. It configures with
-  # BUILD_TESTING, builds every target and runs ctest on a real Linux toolchain
-  # against the real JUCE, so the script cannot drift into a shape nobody has
-  # executed. Linux plugin formats are still not part of the release matrix; the
-  # suite is what is being proven here.
+  # BUILD_TESTING, runs the default build and then ctest on a real Linux
+  # toolchain against the real JUCE, so the script cannot drift into a shape
+  # nobody has executed. Linux plugin formats are still not part of the release
+  # matrix; the suite is what is being proven here.
   linux:
     runs-on: ubuntu-latest
-    # JUCE is fetched and compiled from scratch with no cache to hide behind.
+    # The cache below only skips the JUCE fetch and its compile; 60 minutes
+    # still covers a run that starts from an empty build-linux.
     timeout-minutes: 60
     steps:
       - name: Checkout IDW Voice MIDI Studio
@@ -767,6 +768,30 @@ jobs:
 
       - name: Install CMake
         uses: lukka/get-cmake@latest
+
+      - name: Cache JUCE fetch and build objects on Linux
+        uses: actions/cache@v4
+        with:
+          path: build-linux
+          # The same shape as the Windows and macOS caches: the key names the
+          # JUCE tag and hashes CMakeLists.txt, so a changed configure starts
+          # over, and restore-keys still reuse the older entry for a test-only
+          # change. JUCE is most of the job's time, so that is what it saves.
+          key: ${{ runner.os }}-build-linux-juce9.0.2-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-build-linux-juce9.0.2-
+
+      - name: Drop the test evidence a restored build-linux cache can carry
+        # A restored build-linux also restores the ctest log and the editor
+        # renders of whichever run filled the cache. The check after the script
+        # reads exactly those paths, so keeping them here would let an earlier
+        # run's green log and renders pass a run whose own ctest never wrote
+        # them. This step only removes stale evidence; the build below is
+        # incremental, so it compiles what the restored objects are out of date
+        # with and reuses an unchanged target instead of rebuilding it.
+        run: |
+          rm -rf build-linux/Testing
+          rm -f build-linux/IDW-V*.png
 
       - name: Build and test with scripts/build-linux.sh
         # Unmodified call, the way the README and a Linux user run it, inside a
