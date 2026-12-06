@@ -45,10 +45,11 @@ jobs:
       # Writing is what a pull-request run must not do. sccache files every
       # entry under the run's own ref, so a pull-request run writes
       # refs/pull/<n>/merge, and GitHub lets only re-runs of that same pull
-      # request read those back: the last three merge refs hold 2,132, 1,881
-      # and 1,177 entries that nothing can use now. READ_ONLY keeps sccache out
-      # of storage while it still reads, READ_WRITE is sccache's default, so
-      # both are spelled out rather than left to the default.
+      # request read those back: on 2026-12-06 refs/pull/275/merge still held
+      # 1,759 entries that nothing can read, after 2,132 on 272 and 1,177 on
+      # 274 had been evicted. READ_ONLY keeps sccache out of storage while it
+      # still reads, READ_WRITE is sccache's default, so both are spelled out
+      # rather than left to the default.
       # A push and a dispatch both write. A push to a feature branch files its
       # entries under that branch's ref, which is exactly what the pull
       # requests targeting it restore; a dispatch on such a branch writes the
