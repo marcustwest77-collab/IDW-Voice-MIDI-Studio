@@ -1,7 +1,11 @@
 name: V14 DAW Foundation Build
 on:
+  # A pull_request run restores what its base branch stored, so the pushes that
+  # warm what pull requests read are the ones to the integration branches they
+  # target. v14-daw-foundation stays listed for when this file lands there; it
+  # does not carry this workflow today, so a push there runs the older pipeline.
   push:
-    branches: [v14-daw-foundation]
+    branches: [v14-daw-foundation, 'feature/**']
   pull_request:
     branches: [v14-daw-foundation, 'feature/**', 'fix/**', 'test/**', 'ci/**']
   workflow_dispatch:
@@ -35,9 +39,9 @@ jobs:
     # this job.
     timeout-minutes: 100
     env:
-      # Reading stays on for every trigger: a pull-request run has to restore
-      # what the long-lived branch's pushes stored, and GitHub lets a
-      # pull_request run restore caches created on the branch it targets.
+      # Reading stays on for every trigger: GitHub lets a pull_request run
+      # restore caches created on the branch it targets, so a run has to read
+      # what a push to that branch stored.
       # Writing is what a pull-request run must not do. sccache files every
       # entry under the run's own ref, so a pull-request run writes
       # refs/pull/<n>/merge, and GitHub lets only re-runs of that same pull
@@ -45,9 +49,10 @@ jobs:
       # and 1,177 entries that nothing can use now. READ_ONLY keeps sccache out
       # of storage while it still reads, READ_WRITE is sccache's default, so
       # both are spelled out rather than left to the default.
-      # A push and a dispatch both write. The branch that takes the pushes,
-      # v14-daw-foundation, does not carry this workflow, so a dispatch on the
-      # branch pull requests target is what fills the cache they read.
+      # A push and a dispatch both write. A push to a feature branch files its
+      # entries under that branch's ref, which is exactly what the pull
+      # requests targeting it restore; a dispatch on such a branch writes the
+      # same ref once, which is how a branch warms before it is pushed to.
       SCCACHE_GHA_ENABLED: "true"
       SCCACHE_GHA_VERSION: v1
       SCCACHE_GHA_RW_MODE: ${{ github.event_name == 'pull_request' && 'READ_ONLY' || 'READ_WRITE' }}
