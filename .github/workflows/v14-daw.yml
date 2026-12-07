@@ -1,7 +1,11 @@
 name: V14 DAW Foundation Build
 on:
+  # A pull_request run restores what its base branch stored, so the pushes that
+  # warm what pull requests read are the ones to the integration branches they
+  # target. v14-daw-foundation stays listed for when this file lands there; it
+  # does not carry this workflow today, so a push there runs the older pipeline.
   push:
-    branches: [v14-daw-foundation]
+    branches: [v14-daw-foundation, 'feature/**']
   pull_request:
     branches: [v14-daw-foundation, 'feature/**', 'fix/**', 'test/**', 'ci/**']
   workflow_dispatch:
@@ -26,15 +30,33 @@ jobs:
     # A wedged run should fail rather than hold a runner and the queue. Job
     # time excludes queueing, so the macOS capacity delays do not count here.
     # On the current Ninja + sccache leg a cold cache costs a 42m41s build and a
-    # ~46m job with 834 misses and no hits (#1031, workflow_dispatch on the
-    # branch), while a warm run is about 5m. 100 covers the one cold run that
-    # repopulates the cache, with room to spare, and keeps the wedged-job guard
-    # realistic. The 65m44s-77m55s figures were the MSBuild leg and no longer
-    # describe this job.
+    # ~46m job with 834 misses and no hits (#1031) and 71m38s of build in a
+    # 76m28s job on 2026-12-03 (run 47124426352, pull request 278), while a
+    # warm run is about 5m. 100 covers the cold run a push or a dispatch pays
+    # to repopulate the cache (see SCCACHE_GHA_RW_MODE below), with 23m32s to
+    # spare on the slower of the two, and keeps the wedged-job guard realistic.
+    # The 65m44s-77m55s figures were the MSBuild leg and no longer describe
+    # this job.
     timeout-minutes: 100
     env:
+      # Reading stays on for every trigger: GitHub lets a pull_request run
+      # restore caches created on the branch it targets, so a run has to read
+      # what a push to that branch stored.
+      # Writing is what a pull-request run must not do. sccache files every
+      # entry under the run's own ref, so a pull-request run writes
+      # refs/pull/<n>/merge, and GitHub lets only re-runs of that same pull
+      # request read those back: on 2026-12-06 refs/pull/275/merge still held
+      # 1,759 entries that nothing can read, after 2,132 on 272 and 1,177 on
+      # 274 had been evicted. READ_ONLY keeps sccache out of storage while it
+      # still reads, READ_WRITE is sccache's default, so both are spelled out
+      # rather than left to the default.
+      # A push and a dispatch both write. A push to a feature branch files its
+      # entries under that branch's ref, which is exactly what the pull
+      # requests targeting it restore; a dispatch on such a branch writes the
+      # same ref once, which is how a branch warms before it is pushed to.
       SCCACHE_GHA_ENABLED: "true"
       SCCACHE_GHA_VERSION: v1
+      SCCACHE_GHA_RW_MODE: ${{ github.event_name == 'pull_request' && 'READ_ONLY' || 'READ_WRITE' }}
     steps:
       - uses: actions/checkout@v4
       # MSBuild ran one project per process: 103 `MSBuild version` banners in
@@ -89,6 +111,7 @@ jobs:
           version="$("${SCCACHE_PATH:-sccache}" --version | head -n 1)"
           echo "$version"
           echo "cache version key: sccache-v${version#sccache }-${SCCACHE_GHA_VERSION}"
+          echo "cache mode: ${SCCACHE_GHA_RW_MODE:-READ_WRITE}"
       # sccache's GitHub Actions backend needs these two tokens in the process
       # environment; the runner does not hand them to run steps on its own.
       - name: Export sccache cache tokens
@@ -182,7 +205,7 @@ jobs:
               fi
             fi
             if [ "$changed" = "0" ]; then
-              echo "::notice::partly cold cache on ${{ matrix.os }}: $misses misses at a $rate% hit rate (hits $hits, requests $requests), and no compile input differs from the PR base ${base:0:12}, so every miss beyond the expected $expected is a key this ref's cache did not hold rather than a recompile. A warm re-run should return to the expected $expected, and the SCCACHE_DEBUG listing names them"
+              echo "::notice::partly cold cache on ${{ matrix.os }}: $misses misses at a $rate% hit rate (hits $hits, requests $requests), and no compile input differs from the PR base ${base:0:12}, so every miss beyond the expected $expected is a key the cache this run could read did not hold rather than a recompile. A warm re-run should return to the expected $expected, and the SCCACHE_DEBUG listing names them"
             elif [ -n "$changed" ]; then
               if [ "$changed" -eq 1 ]; then
                 inputs="1 compile input differing"
@@ -191,7 +214,7 @@ jobs:
               fi
               echo "::notice::warm-run misses on ${{ matrix.os }}: $misses misses at a $rate% hit rate (hits $hits, requests $requests), with $inputs from the PR base ${base:0:12}. That is either those sources recompiled or a partly cold cache compiling them for the first time, and these counts cannot separate the two; the SCCACHE_DEBUG listing names the sources"
             else
-              echo "::notice::warm-run misses on ${{ matrix.os }}: $misses misses at a $rate% hit rate (hits $hits, requests $requests), with no base commit available to compare against, so this run cannot say whether those are recompiled sources or keys this ref's cache did not hold; the SCCACHE_DEBUG listing names the sources"
+              echo "::notice::warm-run misses on ${{ matrix.os }}: $misses misses at a $rate% hit rate (hits $hits, requests $requests), with no base commit available to compare against, so this run cannot say whether those are recompiled sources or keys the cache this run could read did not hold; the SCCACHE_DEBUG listing names the sources"
             fi
           fi
       # Both legs: `--show-stats` only counts, so on macOS a warning from the
