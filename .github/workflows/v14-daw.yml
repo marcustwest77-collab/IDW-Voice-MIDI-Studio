@@ -37,6 +37,12 @@ jobs:
     # spare on the slower of the two, and keeps the wedged-job guard realistic.
     # The 65m44s-77m55s figures were the MSBuild leg and no longer describe
     # this job.
+    # This limit only ever counts a job that has a runner. A job GitHub never
+    # acquires is cancelled elsewhere at about 15 minutes: on 2026-12-07 the
+    # macOS leg of run 47887049207 stayed at runner_id 0 with no steps and was
+    # cancelled at 15m00s, annotated "The job was not acquired by Runner of
+    # type hosted even after multiple attempts". No timeout value prevents
+    # that, so the response is to re-run the failed job once capacity returns.
     timeout-minutes: 100
     env:
       # Reading stays on for every trigger: GitHub lets a pull_request run
