@@ -2,10 +2,18 @@ name: V14 DAW Foundation Build
 on:
   # A pull_request run restores what its base branch stored, so the pushes that
   # warm what pull requests read are the ones to the integration branches they
-  # target. v14-daw-foundation stays listed for when this file lands there; it
-  # does not carry this workflow today, so a push there runs the older pipeline.
+  # target. A push runs the copy of this file stored on the branch it lands on,
+  # so v14-daw-foundation is not in the push list: that branch keeps its own
+  # older revision of this file, a push there reads that one, and it already
+  # triggers on its own pushes (it still runs the older eleven-step pipeline,
+  # with no Ninja, MSVC setup or sccache). Landing this revision on that branch
+  # is what would change a push there; a branch name in this list cannot.
+  # A pull_request run reads the merge commit's copy instead, which is why the
+  # branch stays below: pull request 277 targeted it on 2026-11-28 (run
+  # 46166923891) and ran this workflow from its head branch, since the target
+  # branch's own copy has no pull_request trigger at all.
   push:
-    branches: [v14-daw-foundation, 'feature/**']
+    branches: ['feature/**']
   pull_request:
     branches: [v14-daw-foundation, 'feature/**', 'fix/**', 'test/**', 'ci/**']
   workflow_dispatch:
