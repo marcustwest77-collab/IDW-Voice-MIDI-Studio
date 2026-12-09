@@ -17,7 +17,12 @@ The video meeting runs in the default browser through the third-party Jitsi Meet
 
 ## Build
 
-Configure with `-DIDW_BUILD_DAW=ON` and compile `IDWDAW`. The V14 DAW workflow runs Windows/macOS build and regression tests on branch `v14-daw-foundation`.
+Configure with `-DIDW_BUILD_DAW=ON` and compile `IDWDAW`. The V14 DAW
+workflow (`.github/workflows/v14-daw.yml`) runs Windows and macOS build and
+regression tests on a push to a `feature/**` branch, on a pull request into
+`v14-daw-foundation`, `feature/**`, `fix/**`, `test/**` or `ci/**`, and by
+manual dispatch. A push runs the copy of the workflow file stored on the
+branch it lands on, so that branch must carry `v14-daw.yml`.
 
 See [record/edit/save/reopen/export validation](WORKFLOW_VALIDATION.md) for the
 automated engine roundtrip and the separate physical microphone acceptance steps.
