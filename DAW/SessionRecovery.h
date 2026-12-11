@@ -11,10 +11,15 @@ public:
         owner=juce::Uuid().toString();nextSlot=0;
         lastText=needsSave?juce::String{}:text(session);
     }
-    Result checkpoint(const Session& session,const juce::File& project) {
+    Result checkpoint(const Session& session,const juce::File& project,juce::String* error=nullptr) {
+        if(error)error->clear();
+        const auto tooLarge=[&]{
+            if(error)*error="Recovery exceeds 32 MiB. Reduce project size before saving or closing.";
+            return Result::failed;
+        };
         const auto current=text(session);
         if(current==lastText)return Result::unchanged;
-        if(!folder.createDirectory().wasOk())return Result::failed;
+        if(static_cast<juce::int64>(current.getNumBytesAsUTF8())>maxSessionFileBytes)return tooLarge();
         Session snapshot=session;
         for(auto& track:snapshot.tracks)for(auto& clip:track.clips){
             const juce::String path(clip.sourcePath);
@@ -28,10 +33,14 @@ public:
         auto* root=data.getDynamicObject();
         root->setProperty("recoveryVersion",1);
         root->setProperty("recoveryProject",project==juce::File{}?juce::String{}:project.getFullPathName());
+        const auto recoveryText=juce::JSON::toString(data,true);
+        // Recovery metadata and resolved media paths also count toward the limit.
+        if(static_cast<juce::int64>(recoveryText.getNumBytesAsUTF8())>maxSessionFileBytes)return tooLarge();
+        if(!folder.createDirectory().wasOk())return Result::failed;
         const auto target=slot(nextSlot);
         if(target.isDirectory())return Result::failed;
         juce::TemporaryFile temporary(target);
-        if(!temporary.getFile().replaceWithText(juce::JSON::toString(data,true)))return Result::failed;
+        if(!temporary.getFile().replaceWithText(recoveryText))return Result::failed;
         Session checked;juce::File checkedProject;
         if(!read(temporary.getFile(),checked,checkedProject) ||
            text(checked)!=text(snapshot) || checkedProject!=project)return Result::failed;
@@ -47,7 +56,7 @@ public:
         nextSlot=0;return a && b;
     }
     static bool read(const juce::File& file,Session& output,juce::File& project) {
-        if(!file.existsAsFile() || file.getSize()>32*1024*1024)return false;
+        if(!file.existsAsFile() || file.getSize()>maxSessionFileBytes)return false;
         const auto data=juce::JSON::parse(file);
         auto* root=data.getDynamicObject();
         if(!root || !root->getProperty("recoveryVersion").isInt() ||

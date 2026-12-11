@@ -79,6 +79,31 @@ int main(){
     require(SessionRecovery::read(unsaved.copies().front(),restored,origin) &&
         origin==juce::File{} && json(restored)==json(untitled),"untitled round trip");
     // Partial temporary files and ordinary projects are not recovery candidates.
+    {
+        SessionRecovery limited(root.getChildFile("size-limit"));limited.begin(untitled,true);
+        require(limited.checkpoint(untitled,{})==SessionRecovery::Result::saved,"size-limit baseline");
+        const auto baseline=limited.copies().front();const auto baselineText=baseline.loadFileAsString();
+        Session large;
+        for(int i=0;i<128;++i)require(large.addTrack(TrackType::midi),"large fixture track");
+        auto padding=static_cast<std::size_t>(maxSessionFileBytes)-json(large).getNumBytesAsUTF8();
+        for(std::size_t i=0;i<large.tracks.size();++i){
+            const auto count=padding/(large.tracks.size()-i);
+            large.tracks[i].name.append(count,'x');padding-=count;
+        }
+        juce::String error;
+        // The project alone fits, but recovery metadata pushes it over the limit.
+        require(limited.checkpoint(large,project,&error)==SessionRecovery::Result::failed &&
+            error.contains("32 MiB"),"recovery metadata size not reported");
+        large.tracks[0].name+='x';
+        require(limited.checkpoint(large,project,&error)==SessionRecovery::Result::failed &&
+            error.contains("Reduce project size"),"oversized project missing recovery guidance");
+        require(baseline.loadFileAsString()==baselineText && limited.copies().size()==1 &&
+            limited.directory().findChildFiles(juce::File::findFiles,false).size()==1,
+            "oversized recovery changed prior generation or left staging files");
+        untitled.setTempo(111);
+        require(limited.checkpoint(untitled,{},&error)==SessionRecovery::Result::saved && error.isEmpty(),
+            "recovery did not resume after reducing project size");
+    }
     require(saveSession(session,folder.getChildFile("ordinary.idwproj")),"ordinary fixture");
     require(folder.getChildFile("partial.tmp").replaceWithText("{"),"temporary fixture");
     for(const auto& file:recovery.copies())require(file.getFileName()!="ordinary.idwproj","ordinary project offered as recovery");
