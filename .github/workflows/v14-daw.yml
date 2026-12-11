@@ -274,10 +274,10 @@ jobs:
         # Exit 0 alone would also hold for a run where tests stopped being
         # registered: `-R IDWDAW` runs whatever CMake registered, so a test
         # removed from CMakeLists.txt only makes the suite shorter and still
-        # passes. Read the count ctest sees and fail below the number that is
-        # registered today (101 IDWDAW tests in CMakeLists.txt, counted on
-        # 2026-12-11). Raise the number when you add a test, so a removal
-        # fails here instead of leaving the run green.
+        # passes. The count must equal the number registered today (101 IDWDAW
+        # tests in CMakeLists.txt, counted on 2026-12-11), so a removal fails
+        # here, and an added test also fails here until this number is raised
+        # with it, so the floor can never fall behind the suite it checks.
         shell: bash
         run: |
           set -euo pipefail
@@ -286,8 +286,8 @@ jobs:
           registered=$(python -c "import json;print(len(json.load(open('registered-idwdaw.json'))['tests']))")
           echo "ctest registered $registered IDWDAW tests"
           echo "::notice title=IDWDAW tests registered::ctest registered $registered IDWDAW tests"
-          test "$registered" -ge 101 || {
-            echo "::error::ctest registered $registered IDWDAW tests instead of at least 101; a test stopped being registered"
+          test "$registered" -eq 101 || {
+            echo "::error::ctest registered $registered IDWDAW tests instead of exactly 101; a test was added or removed without raising the number here"
             exit 1
           }
       - name: Upload regression results
