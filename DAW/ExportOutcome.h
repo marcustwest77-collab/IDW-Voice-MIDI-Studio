@@ -1,5 +1,6 @@
 #pragma once
 // Probe comment 1 for the pull request concurrency check; it changes no code.
+// Probe comment 2 arrives in a newer push to the same pull request.
 namespace idw::daw {
 // A finished export reports an explicit outcome so callers never infer
 // cancellation from the text of an error message.
