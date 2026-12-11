@@ -18,7 +18,15 @@ on:
     # workflow's files to build.
     branches: ['feature/**', 'main']
   pull_request:
-    branches: [v14-daw-foundation, 'feature/**', 'fix/**', 'test/**', 'ci/**']
+    # main is here because a pull request into main now carries DAW code, and
+    # without it the first DAW build of that change is the push after the
+    # merge. The paths list below is what keeps that cheap: a pull request that
+    # changes no DAW input does not start the matrix.
+    branches: [v14-daw-foundation, 'feature/**', 'fix/**', 'test/**', 'ci/**', 'main']
+    paths:
+      - 'DAW/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/v14-daw.yml'
   workflow_dispatch:
     inputs:
       sccache_debug:
