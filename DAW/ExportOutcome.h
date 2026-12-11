@@ -1,4 +1,6 @@
 #pragma once
+// Throwaway probe: this comment exists only to prove that a pull request into
+// main which changes DAW/ starts v14-daw.yml. Do not merge it.
 namespace idw::daw {
 // A finished export reports an explicit outcome so callers never infer
 // cancellation from the text of an error message.
