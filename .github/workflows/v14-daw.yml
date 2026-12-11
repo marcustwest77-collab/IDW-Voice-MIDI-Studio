@@ -282,8 +282,9 @@ jobs:
         run: |
           set -euo pipefail
           ctest --test-dir build-v14 -C Release -R IDWDAW --output-on-failure
-          ctest --test-dir build-v14 -C Release -R IDWDAW --show-only=json-v1 > registered-idwdaw.json
-          registered=$(python -c "import json;print(len(json.load(open('registered-idwdaw.json'))['tests']))")
+          json="$RUNNER_TEMP/registered-idwdaw.json"
+          ctest --test-dir build-v14 -C Release -R IDWDAW --show-only=json-v1 > "$json"
+          registered=$(python -c "import json,sys;print(len(json.load(open(sys.argv[1]))['tests']))" "$json")
           echo "ctest registered $registered IDWDAW tests"
           echo "::notice title=IDWDAW tests registered::ctest registered $registered IDWDAW tests"
           test "$registered" -eq 101 || {
