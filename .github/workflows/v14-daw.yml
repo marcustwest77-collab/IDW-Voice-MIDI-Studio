@@ -13,7 +13,10 @@ on:
   # 46166923891) and ran this workflow from its head branch, since the target
   # branch's own copy has no pull_request trigger at all.
   push:
-    branches: ['feature/**']
+    # main is in the list because the DAW sources and the opt-in IDW_BUILD_DAW
+    # block landed there on 2026-12-11, so a push to main now has this
+    # workflow's files to build.
+    branches: ['feature/**', 'main']
   pull_request:
     branches: [v14-daw-foundation, 'feature/**', 'fix/**', 'test/**', 'ci/**']
   workflow_dispatch:
