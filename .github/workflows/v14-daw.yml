@@ -17,6 +17,15 @@ on:
     # block landed there on 2026-12-11, so a push to main now has this
     # workflow's files to build.
     branches: ['feature/**', 'main']
+    # A push that changes no DAW input starts no run. Without this list every
+    # documentation-only push to main paid for the whole matrix: the 23
+    # checklist-only commits from 2026-12-11 to 2026-12-13 each started one,
+    # and the next push cancelled 10 of them. The filters sit on the event, so
+    # feature branches get the same three paths.
+    paths:
+      - 'DAW/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/v14-daw.yml'
   pull_request:
     # main is here because a pull request into main now carries DAW code, and
     # without it the first DAW build of that change is the push after the
