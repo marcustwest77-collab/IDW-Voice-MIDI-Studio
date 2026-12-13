@@ -3,6 +3,29 @@ name: Build, Validate and Package IDW Voice MIDI Studio
 on:
   push:
     branches: [main]
+    # A main push that changes no build input starts no run, so a checklist or
+    # documentation commit no longer pays for both OS legs. The list holds
+    # every input a step reads: the CMake project and its plugin sources, the
+    # C++ and Python tests (the version sweep walks the whole tree), the
+    # packaging and helper scripts, the companion app, the installers, the
+    # shipped docs and start pages, the logo the alpha check reads, the DAW
+    # tree the sweep also walks, and this file. A pull request into main still
+    # runs for any change.
+    paths:
+      - 'CMakeLists.txt'
+      - 'Source/**'
+      - 'Tests/**'
+      - 'Companion/**'
+      - 'scripts/**'
+      - 'installer/**'
+      - 'docs/**'
+      - 'Integrations/**'
+      - 'Resources/**'
+      - 'DAW/**'
+      - 'START-HERE.txt'
+      - 'START-HERE.html'
+      - 'README.md'
+      - '.github/workflows/build.yml'
   pull_request:
     branches: [main]
   workflow_dispatch:
