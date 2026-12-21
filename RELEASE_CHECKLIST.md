@@ -33,7 +33,7 @@
 - [x] The push trigger writes the base ref its pull request legs restore, and read-only is measured: [47124426352][run-47124426352] green with 0 merge-ref entries, [47686556101][run-47686556101] filled the base branch at 18:38 to 19:33 UTC ([2edb5a2][commit-2edb5a2]), and [47692268925][run-47692268925] restored it in 5 min 39 s against 71 min 38 s cold ([`c651165`][commit-c651165])
 - [x] The 1,759 dead `refs/pull/275/merge` entries were deleted on 2026-12-06, and the two merge refs the audit counted were empty by 2026-12-07 at 1.40 GB ([47887115986][run-47887115986], green 18:08:37–18:08:43 UTC)
 - [x] [Pull request 278][pull-278] merged as [`9ddc877`][commit-9ddc877d53e97f5e1b37bf98082b808818fc6a3d], and its push run [47887049207][run-47887049207] began at 18:08:16 UTC and wrote the ref (`event: push`, `Cache mode: write`)
-- [x] Run [47887049207][run-47887049207] lost its macOS leg at 18:23:17 to runner acquisition, and the re-run at 23:40 UTC on 2026-12-07 filed the 60 entries and passed at 23:46:19
+- [x] Run [47887049207][run-47887049207] lost its macOS leg at 18:23:17 to runner acquisition, and the re-run at 23:40 UTC on 2026-12-07 filed its 60 macOS entries and passed at 23:46:19
 - [x] Run [48411998721][run-48411998721] lost its macOS leg twice: attempt 2 started 16:15:19 UTC and was cancelled at 16:30:20 after 15m00s with no steps run
 
 ## Evidence for each claim
