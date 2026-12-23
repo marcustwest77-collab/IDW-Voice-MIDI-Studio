@@ -34,7 +34,7 @@
 - [x] The 1,759 dead `refs/pull/275/merge` entries were deleted on 2026-12-06, and the two merge refs the audit counted were empty by 2026-12-07 at 1.40 GB ([47887115986][run-47887115986], green 18:08:37–18:08:43 UTC)
 - [x] [Pull request 278][pull-278] merged as [`9ddc877`][commit-9ddc877d53e97f5e1b37bf98082b808818fc6a3d], and its push run [47887049207][run-47887049207] began at 18:08:16 UTC and wrote the ref (`event: push`, `Cache mode: write`)
 - [x] Run [47887049207][run-47887049207] lost its macOS leg at 18:23:17 to runner acquisition, and the re-run at 23:40 UTC on 2026-12-07 filed its 60 macOS entries and passed at 23:46:19
-- [x] Run [48411998721][run-48411998721] lost its macOS leg twice: attempt 2 started 16:15:19 UTC and was cancelled at 16:30:20 after 15m00s with no steps run
+- [x] Run [48411998721][run-48411998721] lost its macOS leg twice: attempt 2 started 16:15:19 UTC and was cancelled at 16:30:20 after 15m01s with no steps run
 
 ## Evidence for each claim
 
@@ -98,7 +98,7 @@
 
 **Run 47887049207 lost its macOS leg, and the re-run restored it.** Its macOS leg was cancelled because GitHub never acquired a hosted runner: the job ran no steps, reports `runner_id: 0` with an empty `runner_name`, and its log endpoint answers `BlobNotFound`, so the run holds no macOS log. Because that leg never started, the push added only the Windows leg's 60 entries and filed no macOS entries, so attempt 1 concluded `failure`. The re-run did acquire a runner (23:40:49): the macOS leg logged 0 write errors and filed its 60 entries, and the cache API then listed the ref at 1,297 entries instead of 1,237; attempt 2 concluded `success`.
 
-**Run 48411998721 lost its macOS leg twice.** The same recovery did not repeat: that `push` run was created 2026-12-09 at 21:41:39 UTC and its macOS leg attempt 1 also lost to runner acquisition; re-running only the failed jobs produced attempt 2 on 2026-12-10: its macOS leg started at 16:15:19 UTC, ran no steps, reported `runner_id: 0` with an empty `runner_name`, and was cancelled at 16:30:20 after 15m00s with the same two annotations, so the run finished `failure` again while the Windows and both sanitizer jobs stayed `success` from attempt 1.
+**Run 48411998721 lost its macOS leg twice.** The same recovery did not repeat: that `push` run was created 2026-12-09 at 21:41:39 UTC and its macOS leg attempt 1 also lost to runner acquisition; re-running only the failed jobs produced attempt 2 on 2026-12-10: its macOS leg started at 16:15:19 UTC, ran no steps, reported `runner_id: 0` with an empty `runner_name`, and was cancelled at 16:30:20 after 15m01s with the same two annotations, so the run finished `failure` again while the Windows and both sanitizer jobs stayed `success` from attempt 1.
 
 [run-45831350866]: https://github.com/marcustwest77-collab/IDW-Voice-MIDI-Studio/actions/runs/45831350866
 [run-46146683825]: https://github.com/marcustwest77-collab/IDW-Voice-MIDI-Studio/actions/runs/46146683825
