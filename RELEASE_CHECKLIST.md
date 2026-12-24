@@ -21,7 +21,7 @@
 - [x] `docs/USER_MANUAL.md` is refreshed for V9.2 and covers the current screens, controls and labs
 - [x] Editor screenshots reviewed at 1120x932 and 1040x922, green in runs [46146683825][run-46146683825] and [46161427487][run-46161427487]
 - [x] `scripts/build-linux.sh` runs unmodified under `xvfb-run` in the `linux` job, all three jobs green in run [46908529159][run-46908529159]
-- [x] Per-PR `sccache` caches reviewed and kept: the two `main` push runs finished green in 5m46s and 6m11s ([48787568900][run-48787568900], [48799924294][run-48799924294])
+- [x] Per-PR `sccache` caches stay on: the two `main` push runs finished green in 5m46s and 6m11s ([48787568900][run-48787568900], [48799924294][run-48799924294])
 - [x] The workflow sets sccache for both compilers, cancels the older run of the same ref, and is triggered by `push` and `pull_request`, which share one `paths` list of `DAW/**`, `CMakeLists.txt` and `.github/workflows/v14-daw.yml`, so a doc-only push to `main` starts no run ([`32cf233`][commit-32cf233], [`2edb5a2`][commit-2edb5a2])
 - [x] `cancel-in-progress` stops the older `main` run: the newer run ended the older one 42 s after start ([48859484929][run-48859484929], [48859554695][run-48859554695])
 - [x] `cancel-in-progress` stops the older run in the same pull request 1 min 7 s after start — [pull request 280][pull-280], older run [48862501437][run-48862501437] at [`2927be9`][commit-2927be9], second push [`99fc929`][commit-99fc929], newer run [48862673621][run-48862673621]
