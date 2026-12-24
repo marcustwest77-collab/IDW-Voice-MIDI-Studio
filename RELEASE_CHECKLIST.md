@@ -28,7 +28,7 @@
 - [x] A pull request into `main` starts the workflow 4 s after it opens — [pull request 279][pull-279], run [48820289939][run-48820289939]
 - [x] The `Test session model` step needs exactly 101 registered IDWDAW tests, 1 min 25 s in run [48833610551][run-48833610551]
 - [x] Cache audit on 2026-12-03: 5,196 caches in 2.67 GB, 1.70 GB of it sccache
-- [x] The entries age out after 7 days without a read, and the audit kept them at 1.70 GB against ~8.3 GB of headroom — a cold leg is 42 min 41 s against ~5 min warm in run [47016357114][run-47016357114]
+- [x] The entries age out after 7 days without a read, and the audit kept them at 1.70 GB against ~8.3 GB of headroom — the `v14-daw.yml` timeout comment records a 42 min 41 s cold leg against ~5 min warm, and run [47016357114][run-47016357114] is a warm `build.yml` run
 - [x] Access is scope as well as key, and [pull request 278][pull-278] carries the `READ_ONLY` split — commits [`5212098`][commit-5212098], [`346228a`][commit-346228a] and [`d56ee6b`][commit-d56ee6b]
 - [x] The push trigger writes the base ref its pull request legs restore, and read-only is measured: [47124426352][run-47124426352] green with 0 merge-ref entries, [47686556101][run-47686556101] filled the base branch at 18:38 to 19:33 UTC ([2edb5a2][commit-2edb5a2]), and [47692268925][run-47692268925] restored it in 5 min 39 s on the Windows job against 71 min 38 s cold ([`c651165`][commit-c651165])
 - [x] The 1,759 dead `refs/pull/275/merge` entries were deleted on 2026-12-06, and the two merge refs the audit counted were empty by 2026-12-07 at 1.40 GB ([47887115986][run-47887115986], green 18:08:37–18:08:43 UTC)
