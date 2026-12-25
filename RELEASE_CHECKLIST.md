@@ -6,7 +6,7 @@
 - [x] V9.2 editor UI implemented, with custom `IDWLookAndFeel` rotary knobs and an IDW logo header
 - [x] V9.2 editor UI builds and renders on Windows and macOS at 1120x932 and 1040x922 — green in runs [45831350866][run-45831350866] and [46146683825][run-46146683825]
 - [x] Settings file renamed to `IDW Voice MIDI Studio V9.2`, with a first-run copy of older settings files — green in run [46159643147][run-46159643147]
-- [x] Audio Lab regressions pass (54 Python tests, run by `build.yml` on every pull request into `main`, and on a `main` push only when it changes one of that workflow's listed inputs), six of them version guards
+- [x] Audio Lab regressions pass (54 Python tests, run by `build.yml` on every pull request into `main`, and on a `main` push only when it changes one of that workflow's listed inputs), seven of them in `Tests/test_version_match.py`
 - [x] CI parse-checks both PowerShell packaging scripts on windows-latest in run [46163734435][run-46163734435]
 - [x] CI runs both packaging scripts end to end on windows-latest against stubs, before the CMake build (run [46267640679][run-46267640679]), and the real bundle too, with a 50 MiB minimum (run [46807245662][run-46807245662])
 - [x] `scripts/build-windows.ps1` defaults to `build/`, not the stale `build-win-6`, and CI checks that default, packages the 9.3 MB real build after 11 s, and ships the three docs: run [46306430886][run-46306430886], unpacked in run [46319254279][run-46319254279] and run [46332669066][run-46332669066], green in run [46397815481][run-46397815481] and run [46413374812][run-46413374812], upload race closed in run [46532846327][run-46532846327] (0.3 s early) and run [46534858799][run-46534858799] (3.8 s wait)
