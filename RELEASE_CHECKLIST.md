@@ -4,7 +4,7 @@
 - [x] macOS Release standalone, VST3 and AU compile
 - [x] Automated C++ processor regressions pass
 - [x] V9.2 editor UI implemented, with custom `IDWLookAndFeel` rotary knobs and an IDW logo header
-- [x] V9.2 editor UI builds and renders on Windows and macOS at 1120x932 and 1040x922 — green in runs [45831350866][run-45831350866] and [46146683825][run-46146683825]
+- [x] V9.2 editor UI builds and renders on Windows and macOS at 1120x932 and 1040x922 — green in runs [45831350866][run-45831350866] and [46146683825][run-46146683825] under the earlier `IDW-V6-*.png` render names, before `0d612b5` renamed them to `IDW-V9.2-*.png`
 - [x] Settings file renamed to `IDW Voice MIDI Studio V9.2`, with a first-run copy of older settings files — green in run [46159643147][run-46159643147]
 - [x] Audio Lab regressions pass (54 Python tests, run by `build.yml` on every pull request into `main`, and on a `main` push only when it changes one of that workflow's listed inputs), seven of them in `Tests/test_version_match.py`
 - [x] CI parse-checks both PowerShell packaging scripts on windows-latest in run [46163734435][run-46163734435]
