@@ -1,24 +1,24 @@
 # Release status (current main)
 
-- [x] Windows Release standalone and VST3 compile
-- [x] macOS Release standalone, VST3 and AU compile
-- [x] Automated C++ processor regressions pass
-- [x] V9.2 editor UI implemented, with custom `IDWLookAndFeel` rotary knobs and an IDW logo header
+- [x] Windows Release standalone and VST3 compile — green in run [49154577668][run-49154577668], 2026-12-13, 19:43:51–19:44:39 UTC
+- [x] macOS Release standalone, VST3 and AU compile — green in run [49154577668][run-49154577668], 2026-12-13, 19:40:10–19:40:50 UTC
+- [x] Automated C++ processor regressions pass — green in run [49154577668][run-49154577668], 2026-12-13, 19:39:22–19:45:28 UTC
+- [x] V9.2 editor UI implemented, with custom `IDWLookAndFeel` rotary knobs and an IDW logo header — green in run [46146683825][run-46146683825], 2026-11-28, 12:51:00–12:54:04 UTC
 - [x] V9.2 editor UI builds and renders on Windows and macOS at 1120x932 and 1040x922 — green in runs [45831350866][run-45831350866] and [46146683825][run-46146683825] under the earlier `IDW-V6-*.png` render names, before `0d612b5` renamed them to `IDW-V9.2-*.png`
 - [x] Settings file renamed to `IDW Voice MIDI Studio V9.2`, with a first-run copy of older settings files — green in run [46159643147][run-46159643147]
-- [x] Audio Lab regressions pass (54 Python tests, run by `build.yml` on every pull request into `main`, and on a `main` push only when it changes one of that workflow's listed inputs), seven of them in `Tests/test_version_match.py`
+- [x] Audio Lab regressions pass (54 Python tests, run by `build.yml` on every pull request into `main`, and on a `main` push only when it changes one of that workflow's listed inputs), seven of them in `Tests/test_version_match.py` — green in run [49154577668][run-49154577668], 2026-12-13, 19:39:22–19:45:28 UTC
 - [x] CI parse-checks both PowerShell packaging scripts on windows-latest in run [46163734435][run-46163734435]
 - [x] CI runs both packaging scripts end to end on windows-latest against stubs, before the CMake build (run [46267640679][run-46267640679]), and the real bundle too, with a 50 MiB minimum (run [46807245662][run-46807245662])
 - [x] `scripts/build-windows.ps1` defaults to `build/`, not the stale `build-win-6`, and CI checks that default, packages the 9.3 MB real build after 11 s, and ships the three docs: run [46306430886][run-46306430886], unpacked in run [46319254279][run-46319254279] and run [46332669066][run-46332669066], green in run [46397815481][run-46397815481] and run [46413374812][run-46413374812], upload race closed in run [46532846327][run-46532846327] (0.3 s early) and run [46534858799][run-46534858799] (3.8 s wait)
 - [x] CI compiles `installer/windows/IDWVoiceMIDIStudio.iss` with ISCC on windows-latest against stubs (run [46205133962][run-46205133962]), so a missing `[Files]` source, a script error or a drifting `AppVersion` fails the run
-- [x] Version bump checklist: `project(... VERSION)` in `CMakeLists.txt` is the source of truth, and every label below moves with it
-- [x] pluginval strictness 5 passes on Windows and macOS
-- [x] Audio Unit validated with `auval` on macOS
+- [x] Version bump checklist: `project(... VERSION)` in `CMakeLists.txt` is the source of truth, and every label below moves with it — version guards green in run [49154577668][run-49154577668], 2026-12-13, 19:39:22–19:45:28 UTC
+- [x] pluginval strictness 5 passes on Windows and macOS — green in run [49154577668][run-49154577668], 2026-12-13, Windows 19:45:05–19:45:08 UTC and macOS 19:40:57–19:41:05 UTC
+- [x] Audio Unit validated with `auval` on macOS — green in run [49154577668][run-49154577668], 2026-12-13, 19:41:05–19:41:06 UTC
 - [x] Portable Windows and macOS packages are CI artifacts whose contents CI checks: standalone 9.7 MB and VST3 bundle 9.5 MB byte-identical, 3 docs among 8 installed files ([46324034839][run-46324034839], [46326380825][run-46326380825])
 - [ ] Code signing / notarization: CI packages are unsigned, and `package.sh` fails on a bad signature (run [46324034839][run-46324034839])
-- [ ] Hands-on microphone and FL Studio listening test — still needs a manual pass per release
-- [ ] Broader real-voice drum recognition corpus
-- [x] `docs/USER_MANUAL.md` is refreshed for V9.2 and covers the current screens, controls and labs
+- [ ] Hands-on microphone and FL Studio listening test — still needs a manual pass per release — CI covers build and load only: run [49154577668][run-49154577668], 2026-12-13, 19:39:22–19:45:28 UTC
+- [ ] Broader real-voice drum recognition corpus — covered only by synthetic/unit-level tests: run [49154577668][run-49154577668], 2026-12-13, 19:39:22–19:45:28 UTC
+- [x] `docs/USER_MANUAL.md` is refreshed for V9.2 and covers the current screens, controls and labs — [`cd14046`][commit-cd14046], 2026-11-28, 13:23:21 UTC
 - [x] Editor screenshots reviewed at 1120x932 and 1040x922, green in runs [46146683825][run-46146683825] and [46161427487][run-46161427487]
 - [x] `scripts/build-linux.sh` runs unmodified under `xvfb-run` in the `linux` job, all three jobs green in run [46908529159][run-46908529159]
 - [x] Pull-request legs keep `sccache` on in `READ_ONLY` mode, read the base branch cache and write no per-PR entries, as measured under **The push trigger writes, and `READ_ONLY` is measured** below; the two `main` push runs finished green in 5m46s and 6m11s ([48787568900][run-48787568900], [48799924294][run-48799924294]), and the later `main` push run [49121815351][run-49121815351] at [`5da9add`][commit-5da9add] wrote 60 entries per leg in `READ_WRITE` mode with 0 write errors and finished green in 5m40s
@@ -164,3 +164,4 @@
 [commit-407a337]: https://github.com/marcustwest77-collab/IDW-Voice-MIDI-Studio/commit/407a337
 [commit-23965bc]: https://github.com/marcustwest77-collab/IDW-Voice-MIDI-Studio/commit/23965bc
 [run-49121815351]: https://github.com/marcustwest77-collab/IDW-Voice-MIDI-Studio/actions/runs/49121815351
+[commit-cd14046]: https://github.com/marcustwest77-collab/IDW-Voice-MIDI-Studio/commit/cd14046
